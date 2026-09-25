@@ -104,6 +104,18 @@ services:
     depends_on:
       - prometheus
 
+  k6:
+    image: grafana/k6
+    profiles: ["load"]
+    volumes:
+      - ./tests/load:/scripts
+    environment:
+      API_URL: http://api:8080
+      SUMMARY_FILE: /scripts/load-summary.json
+    command: ["run", "/scripts/events_load.js"]
+    depends_on:
+      - api
+
 volumes:
   pgdata:
   grafana-data:

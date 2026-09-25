@@ -114,4 +114,3 @@ func (p *Predictor) Close() {
 		p.model.close()
 	}
 }
-

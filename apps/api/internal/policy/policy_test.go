@@ -203,6 +203,14 @@ func TestBuildMessage(t *testing.T) {
 	}
 }
 
+func BenchmarkDecide(b *testing.B) {
+	state := withViewed(withCart(activeState(), 2, 1500), "101", "102")
+	config := testConfig()
+	for b.Loop() {
+		Decide(state, risk(0.7), config)
+	}
+}
+
 func TestFormatRupees(t *testing.T) {
 	tests := map[int]string{0: "₹0", 999: "₹999", 3499: "₹3,499", 54999: "₹54,999", 123456: "₹1,23,456", 12345678: "₹1,23,45,678"}
 	for amount, want := range tests {

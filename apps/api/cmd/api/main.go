@@ -111,7 +111,19 @@ func run() error {
 		Shop:      shop.NewHandler(shop.NewRepository(db), storeSettings),
 		Ingest:    ingest.NewHandler(ingestService),
 		AdminAuth: admin.NewAuthHandler(tokens, cfg.AdminUsername, cfg.AdminPassword),
-		Admin:     admin.NewHandler(sessionStore),
+		Admin: admin.NewHandler(sessionStore, admin.NewQueries(db), predictor, admin.Settings{
+			SessionTTL: cfg.SessionTTL,
+			Policy: admin.PolicySettings{
+				RiskLowThreshold:           cfg.RiskLowThreshold,
+				RiskMediumThreshold:        cfg.RiskMediumThreshold,
+				RiskHighThreshold:          cfg.RiskHighThreshold,
+				CooldownSeconds:            int(cfg.InterventionCooldown.Seconds()),
+				MaxInterventionsPerSession: cfg.MaxInterventionsPerSession,
+				MinEventsForIntervention:   cfg.MinEventsForIntervention,
+				HoldoutPercent:             cfg.HoldoutPercent,
+				FreeShippingThreshold:      cfg.FreeShippingThreshold,
+			},
+		}),
 	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)

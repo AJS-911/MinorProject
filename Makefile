@@ -1,4 +1,4 @@
-.PHONY: up down logs infra api web lint reset-db test simulate dataset parity train export-model observability
+.PHONY: up down logs infra api web lint reset-db test simulate dataset parity train export-model observability test-integration test-failure e2e load bench
 
 up:
 	docker compose up --build -d
@@ -45,3 +45,18 @@ export-model:
 
 observability:
 	docker compose up -d prometheus grafana
+
+test-integration:
+	cd tests/integration && go test -count=1 -v ./...
+
+test-failure:
+	cd tests/integration && MIRA_FAILURE_TESTS=1 go test -count=1 -run Failure -v ./...
+
+e2e:
+	cd tests/e2e && npx playwright test
+
+load:
+	docker compose --profile load run --rm k6
+
+bench:
+	docker run --rm -v "$(CURDIR):/repo" -w /repo/apps/api golang:1.26-bookworm go test -run xxx -bench=. -benchmem ./internal/features ./internal/policy ./internal/inference

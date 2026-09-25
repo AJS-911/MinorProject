@@ -130,6 +130,19 @@ func TestTemporalFeaturesUseIdleEvents(t *testing.T) {
 	})
 }
 
+func BenchmarkExtract(b *testing.B) {
+	state := stateFrom(
+		simple(events.SessionStart, 0),
+		productView("101", 30),
+		productView("102", 60),
+		cartEvent(events.AddToCart, 90, 1, 1999),
+		simple(events.Idle, 150),
+	)
+	for b.Loop() {
+		Extract(state)
+	}
+}
+
 func TestVectorFollowsRequestedOrder(t *testing.T) {
 	values := map[string]float64{"cart_items": 2, "idle_count": 1, "session_stage": 3}
 

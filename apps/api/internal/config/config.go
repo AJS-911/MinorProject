@@ -89,11 +89,38 @@ func Load() (Config, error) {
 	requireValue(&problems, "JWT_SECRET", cfg.JWTSecret)
 	requireValue(&problems, "ADMIN_USERNAME", cfg.AdminUsername)
 	requireValue(&problems, "ADMIN_PASSWORD", cfg.AdminPassword)
+	if cfg.IsProduction() {
+		problems = append(problems, productionProblems(cfg)...)
+	}
 
 	if len(problems) > 0 {
 		return cfg, errors.New(strings.Join(problems, "; "))
 	}
 	return cfg, nil
+}
+
+func (c Config) IsProduction() bool {
+	return c.AppEnv == "production"
+}
+
+func productionProblems(cfg Config) []string {
+	var problems []string
+	if len(cfg.JWTSecret) < 32 {
+		problems = append(problems, "JWT_SECRET must be at least 32 characters in production")
+	}
+	if len(cfg.AdminPassword) < 10 {
+		problems = append(problems, "ADMIN_PASSWORD must be at least 10 characters in production")
+	}
+	for _, origin := range cfg.CORSAllowedOrigins {
+		if origin == "*" || strings.Contains(origin, "localhost") {
+			problems = append(problems, "CORS_ALLOWED_ORIGINS must list the real frontend URL in production")
+			break
+		}
+	}
+	if !strings.Contains(cfg.DatabaseURL, "sslmode=require") && !strings.Contains(cfg.DatabaseURL, "sslmode=verify") {
+		problems = append(problems, "DATABASE_URL must use sslmode=require in production")
+	}
+	return problems
 }
 
 func requireValue(problems *[]string, key, value string) {

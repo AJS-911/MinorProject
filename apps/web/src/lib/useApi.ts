@@ -1,42 +1,60 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "./api";
 
+type Fetcher = <T>(path: string) => Promise<T>;
+
+type UseApiOptions = {
+  fetcher?: Fetcher;
+  refreshMs?: number;
+};
+
 type ApiResult<T> = {
-  key: string;
+  path: string;
   data: T | null;
   error: string;
 };
 
-export function useApi<T>(path: string | null) {
+export function useApi<T>(path: string | null, options: UseApiOptions = {}) {
+  const { fetcher = apiFetch, refreshMs } = options;
   const [reloadCount, setReloadCount] = useState(0);
   const [result, setResult] = useState<ApiResult<T> | null>(null);
-  const requestKey = path === null ? null : `${path}#${reloadCount}`;
 
   useEffect(() => {
-    if (path === null || requestKey === null) {
+    if (path === null) {
       return;
     }
 
     let ignore = false;
-    apiFetch<T>(path)
+    fetcher<T>(path)
       .then((data) => {
-        if (!ignore) setResult({ key: requestKey, data, error: "" });
+        if (!ignore) setResult({ path, data, error: "" });
       })
       .catch((err: Error) => {
-        if (!ignore) setResult({ key: requestKey, data: null, error: err.message });
+        if (!ignore) setResult({ path, data: null, error: err.message });
       });
 
     return () => {
       ignore = true;
     };
-  }, [path, requestKey]);
+  }, [path, reloadCount, fetcher]);
 
-  const current = result && result.key === requestKey ? result : null;
+  useEffect(() => {
+    if (!refreshMs || path === null) {
+      return;
+    }
+    const timer = setInterval(() => setReloadCount((count) => count + 1), refreshMs);
+    return () => clearInterval(timer);
+  }, [refreshMs, path]);
+
+  const current = result && result.path === path ? result : null;
 
   return {
     data: current?.data ?? null,
     error: current?.error ?? "",
-    loading: requestKey !== null && current === null,
-    reload: () => setReloadCount((count) => count + 1),
+    loading: path !== null && current === null,
+    reload: () => {
+      setResult(null);
+      setReloadCount((count) => count + 1);
+    },
   };
 }

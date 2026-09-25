@@ -26,12 +26,17 @@ type Handlers struct {
 }
 
 func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, handlers Handlers) (*gin.Engine, error) {
+	if cfg.IsProduction() {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	router := gin.New()
 	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		return nil, err
 	}
 
 	router.Use(gin.Recovery(), middleware.RequestLogger(), middleware.Metrics())
+	router.Use(middleware.SecurityHeaders(cfg.IsProduction()))
 	router.Use(cors.New(cors.Config{
 		AllowOrigins:  cfg.CORSAllowedOrigins,
 		AllowMethods:  []string{"GET", "POST", "OPTIONS"},
@@ -67,6 +72,10 @@ func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, ha
 	adminRoutes.GET("/me", requireAdmin, handlers.AdminAuth.Me)
 	adminRoutes.GET("/sessions/:id/live", requireAdmin, handlers.Admin.LiveSession)
 	adminRoutes.GET("/metrics", requireAdmin, handlers.Admin.Metrics)
+	adminRoutes.GET("/overview", requireAdmin, handlers.Admin.Overview)
+	adminRoutes.GET("/sessions", requireAdmin, handlers.Admin.ListSessions)
+	adminRoutes.GET("/sessions/:id", requireAdmin, handlers.Admin.SessionDetail)
+	adminRoutes.GET("/model", requireAdmin, handlers.Admin.Model)
 
 	return router, nil
 }

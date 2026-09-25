@@ -39,6 +39,18 @@ func TestPredictorWithMissingMetadataUsesFallback(t *testing.T) {
 	}
 }
 
+func BenchmarkPredict(b *testing.B) {
+	predictor := NewPredictor(os.Getenv("ONNXRUNTIME_LIB_PATH"), testModelPath, testMetadataPath, time.Second)
+	defer predictor.Close()
+	values := sampleFeatures()
+
+	b.Run(predictor.Status(), func(b *testing.B) {
+		for b.Loop() {
+			predictor.Predict(values)
+		}
+	})
+}
+
 func TestPredictorWithRealModel(t *testing.T) {
 	libraryPath := os.Getenv("ONNXRUNTIME_LIB_PATH")
 	if libraryPath == "" {
