@@ -1,0 +1,224 @@
+{
+  "created_at": "2026-09-25T14:35:02+00:00",
+  "dataset": {
+    "rows": 20605,
+    "sessions": 1024,
+    "positive_rate": 0.6316,
+    "train_rows": 14480,
+    "train_sessions": 716,
+    "validation_rows": 3107,
+    "validation_sessions": 154,
+    "test_rows": 3018,
+    "test_sessions": 154
+  },
+  "candidates": {
+    "logistic_regression": {
+      "validation": {
+        "roc_auc": 0.626,
+        "pr_auc": 0.729,
+        "precision": 0.6604,
+        "recall": 0.5837,
+        "f1": 0.6197,
+        "confusion_matrix": [
+          [
+            668,
+            563
+          ],
+          [
+            781,
+            1095
+          ]
+        ]
+      },
+      "test": {
+        "roc_auc": 0.707,
+        "pr_auc": 0.8115,
+        "precision": 0.7293,
+        "recall": 0.6895,
+        "f1": 0.7088,
+        "confusion_matrix": [
+          [
+            648,
+            483
+          ],
+          [
+            586,
+            1301
+          ]
+        ]
+      }
+    },
+    "random_forest": {
+      "validation": {
+        "roc_auc": 0.7047,
+        "pr_auc": 0.7615,
+        "precision": 0.7369,
+        "recall": 0.6375,
+        "f1": 0.6836,
+        "confusion_matrix": [
+          [
+            804,
+            427
+          ],
+          [
+            680,
+            1196
+          ]
+        ]
+      },
+      "test": {
+        "roc_auc": 0.7391,
+        "pr_auc": 0.8177,
+        "precision": 0.7688,
+        "recall": 0.6714,
+        "f1": 0.7168,
+        "confusion_matrix": [
+          [
+            750,
+            381
+          ],
+          [
+            620,
+            1267
+          ]
+        ]
+      }
+    },
+    "xgboost": {
+      "validation": {
+        "roc_auc": 0.6962,
+        "pr_auc": 0.7526,
+        "precision": 0.7343,
+        "recall": 0.6498,
+        "f1": 0.6895,
+        "confusion_matrix": [
+          [
+            790,
+            441
+          ],
+          [
+            657,
+            1219
+          ]
+        ]
+      },
+      "test": {
+        "roc_auc": 0.7042,
+        "pr_auc": 0.7965,
+        "precision": 0.7515,
+        "recall": 0.6587,
+        "f1": 0.7021,
+        "confusion_matrix": [
+          [
+            720,
+            411
+          ],
+          [
+            644,
+            1243
+          ]
+        ]
+      }
+    }
+  },
+  "selected": "random_forest",
+  "threshold": 0.5,
+  "feature_importance": [
+    {
+      "feature": "searches_per_minute",
+      "importance": 0.181
+    },
+    {
+      "feature": "search_count",
+      "importance": 0.1586
+    },
+    {
+      "feature": "events_per_minute",
+      "importance": 0.0935
+    },
+    {
+      "feature": "session_duration_sec",
+      "importance": 0.0899
+    },
+    {
+      "feature": "event_count",
+      "importance": 0.0525
+    },
+    {
+      "feature": "product_repetition",
+      "importance": 0.0428
+    },
+    {
+      "feature": "time_since_product_view_sec",
+      "importance": 0.0407
+    },
+    {
+      "feature": "cart_value",
+      "importance": 0.0396
+    },
+    {
+      "feature": "unique_products",
+      "importance": 0.0354
+    },
+    {
+      "feature": "click_count",
+      "importance": 0.0344
+    },
+    {
+      "feature": "time_since_cart_change_sec",
+      "importance": 0.031
+    },
+    {
+      "feature": "products_viewed",
+      "importance": 0.0287
+    },
+    {
+      "feature": "session_stage",
+      "importance": 0.028
+    },
+    {
+      "feature": "page_views",
+      "importance": 0.0263
+    },
+    {
+      "feature": "cart_changes",
+      "importance": 0.0213
+    },
+    {
+      "feature": "cart_items",
+      "importance": 0.02
+    },
+    {
+      "feature": "cart_instability",
+      "importance": 0.0196
+    },
+    {
+      "feature": "checkout_duration_sec",
+      "importance": 0.0135
+    },
+    {
+      "feature": "cart_additions",
+      "importance": 0.0119
+    },
+    {
+      "feature": "checkout_started",
+      "importance": 0.0109
+    },
+    {
+      "feature": "idle_count",
+      "importance": 0.0074
+    },
+    {
+      "feature": "time_since_last_activity_sec",
+      "importance": 0.0069
+    },
+    {
+      "feature": "checkout_exits",
+      "importance": 0.0032
+    },
+    {
+      "feature": "cart_removals",
+      "importance": 0.0029
+    }
+  ]
+}

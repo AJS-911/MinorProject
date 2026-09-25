@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "features": [
+    "session_duration_sec",
+    "event_count",
+    "events_per_minute",
+    "page_views",
+    "products_viewed",
+    "unique_products",
+    "product_repetition",
+    "click_count",
+    "search_count",
+    "searches_per_minute",
+    "cart_items",
+    "cart_value",
+    "cart_additions",
+    "cart_removals",
+    "cart_changes",
+    "cart_instability",
+    "checkout_started",
+    "checkout_duration_sec",
+    "checkout_exits",
+    "idle_count",
+    "time_since_last_activity_sec",
+    "time_since_product_view_sec",
+    "time_since_cart_change_sec",
+    "session_stage"
+  ]
+}

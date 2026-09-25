@@ -1,0 +1,109 @@
+name: mira-stream
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:2-alpine
+    command: ["-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      APP_ENV: development
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      VALKEY_URL: redis://valkey:6379/0
+      NATS_URL: nats://nats:4222
+      CORS_ALLOWED_ORIGINS: http://localhost:3000
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_USERNAME: ${ADMIN_USERNAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      RATE_LIMIT_EVENTS_PER_MINUTE: ${RATE_LIMIT_EVENTS_PER_MINUTE:-120}
+      RATE_LIMIT_SESSIONS_PER_MINUTE: ${RATE_LIMIT_SESSIONS_PER_MINUTE:-20}
+      RISK_LOW_THRESHOLD: ${RISK_LOW_THRESHOLD:-0.40}
+      RISK_MEDIUM_THRESHOLD: ${RISK_MEDIUM_THRESHOLD:-0.65}
+      RISK_HIGH_THRESHOLD: ${RISK_HIGH_THRESHOLD:-0.80}
+      INTERVENTION_COOLDOWN_SECONDS: ${INTERVENTION_COOLDOWN_SECONDS:-60}
+      MAX_INTERVENTIONS_PER_SESSION: ${MAX_INTERVENTIONS_PER_SESSION:-2}
+      MIN_EVENTS_FOR_INTERVENTION: ${MIN_EVENTS_FOR_INTERVENTION:-5}
+      HOLDOUT_PERCENT: ${HOLDOUT_PERCENT:-10}
+      METRICS_PORT: "9091"
+    ports:
+      - "8080:8080"
+      - "9091:9091"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+        NEXT_PUBLIC_MIRA_IDLE_SECONDS: ${NEXT_PUBLIC_MIRA_IDLE_SECONDS:-30}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+  prometheus:
+    image: prom/prometheus
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - api
+
+  grafana:
+    image: grafana/grafana-oss
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  pgdata:
+  grafana-data:

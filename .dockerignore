@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/.next
+**/.env
+**/.env.local
+ml/.venv
+ml/data
+ml/evaluation
+tests
+infrastructure
+*.md

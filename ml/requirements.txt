@@ -1,0 +1,13 @@
+pandas>=2.2
+numpy>=1.26
+psycopg[binary]>=3.2
+python-dotenv>=1.0
+requests>=2.32
+scikit-learn>=1.5
+xgboost>=2.1
+joblib>=1.4
+onnx>=1.16
+onnxruntime>=1.19
+skl2onnx>=1.17
+onnxmltools>=1.12
+matplotlib>=3.9
