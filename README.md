@@ -7,6 +7,9 @@ whether the shopper is about to leave without buying (cart / session abandonment
 shows a small helpful message such as a cart reminder, a free-shipping note, a product recommendation or checkout help.
 Everything is measured and shown on an admin dashboard.
 
+**Live demo:** shop at https://mira-stream.vercel.app and API health at https://mira-api-29br.onrender.com/health.
+Both run on free plans, so the first request after a quiet period can take up to a minute (see §11).
+
 ---
 
 ## Table of contents
@@ -117,7 +120,7 @@ back — while keeping the code simple enough to explain line by line.
 | Observability | Prometheus client, Prometheus, Grafana, structured JSON logs (`log/slog`) |
 | Testing | Go `testing`, miniredis, Playwright, k6 |
 | Containers | Docker, Docker Compose |
-| Free hosting (suggested) | Vercel, Render, Neon, Aiven for Valkey or Upstash, Synadia Cloud |
+| Free hosting (live demo) | Vercel, Render, Neon, Upstash, Synadia Cloud |
 
 **File / image storage:** the only images are five small category icons (SVG) inside `apps/web/public`. There are no
 uploads, so no cloud file storage is needed.
@@ -194,10 +197,11 @@ uploads, so no cloud file storage is needed.
 
 ```text
  Shopper / admin browser
-   ├── HTTPS ──► Vercel (Next.js, apps/web)            NEXT_PUBLIC_API_URL = https://<api>.onrender.com
+   ├── HTTPS ──► Vercel (Next.js, apps/web)            https://mira-stream.vercel.app
    └── HTTPS ──► Render free web service (Docker, apps/api/Dockerfile, the ONNX model is inside the image)
-                    ├── TLS ──► Neon PostgreSQL           DATABASE_URL
-                    ├── TLS ──► Aiven for Valkey / Upstash VALKEY_URL (rediss://…)
+                 https://mira-api-29br.onrender.com    (Singapore)
+                    ├── TLS ──► Neon PostgreSQL           DATABASE_URL                 (Singapore)
+                    ├── TLS ──► Upstash (Redis protocol)  VALKEY_URL (rediss://…)      (Singapore)
                     └── TLS ──► Synadia Cloud NATS        NATS_URL + NATS_CREDS_FILE
 ```
 
@@ -288,10 +292,11 @@ Mira Stream/
 │   ├── src/                      config, database access, Python copy of the feature rules, dataset builder, parity fixture
 │   ├── simulator/                shopper personas and the traffic simulator
 │   ├── training/train.py         trains and compares the three models
-│   ├── evaluation/               metric and plot helpers + reports/ (metrics.json and PNG plots)
+│   ├── evaluation/               evaluate.py (metrics, plots), study.py (calibration, thresholds, personas),
+│   │                             simulation_report.py (treated vs holdout) + reports/ (results.md, JSON, PNG plots)
 │   ├── export/export_onnx.py     converts the best model to ONNX and checks it
 │   ├── models/                   mira_risk_model.onnx + model_metadata.json (used by the API)
-│   └── data/                     dataset.csv (generated, not in git)
+│   └── data/                     dataset.csv and the simulator session logs (generated, not in git)
 │
 ├── schemas/features.json         the ordered list of the 24 features shared by Go and Python
 ├── infrastructure/               Prometheus config, Grafana data source, dashboard provider and dashboard JSON
@@ -453,13 +458,30 @@ cd ml
 python -m venv .venv
 .venv\Scripts\activate          (Windows)   |   source .venv/bin/activate   (Linux/macOS)
 pip install -r requirements.txt
-python -m simulator.simulate_traffic --sessions 1000     (set RATE_LIMIT_SESSIONS_PER_MINUTE high first)
+python -m simulator.simulate_traffic --sessions 3000 --seed 2026   (set RATE_LIMIT_SESSIONS_PER_MINUTE high first)
 python -m src.dataset                                     (wait ~3 minutes after the simulator)
 python -m src.parity
 python -m training.train
+python -m evaluation.study --compare-with data/previous_model.onnx
 python -m export.export_onnx
 ```
-The new `ml/models/mira_risk_model.onnx` and `model_metadata.json` are copied into the API image on the next build.
+- The simulator writes every session with its persona to `ml/data/simulated_sessions.csv`. The dataset only uses
+  the sessions in that file.
+- `evaluation.study` checks calibration, tries the risk thresholds and computes results per persona. It saves
+  `study.json` and two plots in `ml/evaluation/reports/`.
+  - `--compare-with` is optional: it scores the same test rows with an older ONNX model. Copy
+    `models/mira_risk_model.onnx` to `data/previous_model.onnx` before the export overwrites it.
+- The new `ml/models/mira_risk_model.onnx` and `model_metadata.json` are copied into the API image on the next build.
+
+**Treated vs holdout experiment:**
+1. Start the API with `HOLDOUT_PERCENT=50`.
+2. Run:
+```bash
+python -m simulator.simulate_traffic --sessions 5000 --seed 4040 --log-file data/holdout_experiment.csv
+python -m evaluation.simulation_report --log-file data/holdout_experiment.csv     (wait ~3 minutes first)
+```
+The report compares conversion with a z-test and Fisher's exact test and saves `holdout_experiment.json`. The
+latest results are summarised in `ml/evaluation/reports/results.md`.
 
 ---
 
@@ -488,20 +510,35 @@ The new `ml/models/mira_risk_model.onnx` and `model_metadata.json` are copied in
 
 ## 11. Deployment (free tier)
 
-All parts can run on free plans. The order below matters because each service needs the URL of the previous one.
+All parts run on free plans. The live demo uses Vercel, Render, Neon, Upstash and Synadia Cloud, with the API and the
+data stores in Singapore. The order below matters because each service needs the URL of the previous one.
 
-1. **PostgreSQL — Neon:** create a project (choose a region close to you, e.g. Singapore) and copy the **direct**
-   (non-pooled) connection string with `sslmode=require`. The tables and products are created on the first API start.
-2. **Valkey — Aiven for Valkey (free plan) or Upstash (free):** create a database and copy the `rediss://…` URL.
-3. **NATS — Synadia Cloud (free):** create an account and a user and download its `.creds` file.
-   (If the free plan is not available, run the official `nats` image on any free always-on VM and use its URL.)
-4. **API — Render (free web service):** push the repository to GitHub, then *New → Blueprint* and select `render.yaml`
-   (Docker build from the repository root, `/health` health check, `APP_ENV=production`, `JWT_SECRET` generated by
-   Render). Fill in the secrets: `DATABASE_URL`, `VALKEY_URL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`,
-   `CORS_ALLOWED_ORIGINS` (your Vercel URL). Under *Environment → Secret Files* add `nats.creds`
-   (it is read from `/etc/secrets/nats.creds`).
-5. **Web — Vercel:** import the repository, set **Root Directory = `apps/web`**, and add
-   `NEXT_PUBLIC_API_URL=https://<your-api>.onrender.com` and `NEXT_PUBLIC_MIRA_IDLE_SECONDS=30`. Deploy.
+1. **PostgreSQL — Neon:** create a project in a region close to you (the demo uses AWS Singapore). Copy the **direct**
+   (non-pooled) connection string.
+   - It already contains `sslmode=require` and `channel_binding=require`; pgx supports both.
+   - The tables and products are created on the first API start.
+2. **Valkey — Upstash Redis (free):** create a database in the same region and copy its `rediss://…` URL.
+   - The dashboard copies a whole `REDIS_URL="…"` line; use only the URL inside the quotes.
+   - Aiven for Valkey (free plan) works the same way.
+3. **NATS — Synadia Cloud (free):** create a user and download its `.creds` file.
+   - The demo user may only publish and subscribe on `mira.>`.
+   - Keep the file private, and delete the download once it is stored in Render.
+4. **API — Render (free web service):** *New → Blueprint* with this repository and `render.yaml`. It gives a Docker build
+   from the repository root, the `/health` health check, `APP_ENV=production` and a `JWT_SECRET` generated by Render.
+   - Fill in the secrets: `DATABASE_URL`, `VALKEY_URL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and
+     `CORS_ALLOWED_ORIGINS` (your Vercel URL).
+   - Under *Environment → Secret Files* add `nats.creds`; it is read from `/etc/secrets/nats.creds`. Secret files
+     work on the free plan.
+   - A Blueprint made from a public repository URL is not connected to GitHub, so new commits are not deployed by
+     themselves. Use *Manual Deploy → Deploy latest commit*.
+5. **Web — Vercel:** import the repository with **Root Directory = `apps/web`** and the framework preset **Next.js**.
+   Add `NEXT_PUBLIC_API_URL=https://<your-api>.onrender.com` and `NEXT_PUBLIC_MIRA_IDLE_SECONDS=30`, then deploy.
+   - If your Vercel account cannot import the repository (for example, because it belongs to another account), use the
+     Vercel CLI from a clean export of `apps/web` (`git archive`), so no local `.env` files are uploaded:
+     1. `npx vercel link`
+     2. `npx vercel env add NEXT_PUBLIC_API_URL production` (and the same for `NEXT_PUBLIC_MIRA_IDLE_SECONDS`)
+     3. `npx vercel deploy --prod`
+   - Check that the project's framework preset is Next.js. With "Other", every page returns 404.
 6. Put the final Vercel URL into Render's `CORS_ALLOWED_ORIGINS` and redeploy the API.
 
 **Production safety built into the code:** with `APP_ENV=production` the API refuses to start if `JWT_SECRET` is shorter
@@ -513,9 +550,13 @@ than 32 characters, `ADMIN_PASSWORD` shorter than 10, `CORS_ALLOWED_ORIGINS` con
 **Smoke test:** `https://<api>/health` shows postgres, valkey and nats `up` and `model: onnx:<version>`; the shop loads
 products; DevTools shows `POST /api/v1/events → 200` without CORS errors; the admin dashboard works.
 
-**Good to know:** Render free services sleep after about 15 minutes without traffic; the first request can take up to a
-minute (the shop shows its loading state and the SDK retries). Training always happens locally — the model travels
-inside the Docker image.
+**Good to know:**
+- Render free services sleep after about 15 minutes without traffic. Render warns that the first request can take 50 s
+  or more; in our test (3 Dec 2026, after 18 idle minutes) it took 13.6 s, and the next one 0.17 s. Meanwhile the shop
+  shows its loading state and the SDK retries.
+- The free instance has 512 MB of memory and 0.15 CPU. The free plan does not show memory graphs; `docker stats`
+  locally gives an estimate (§16).
+- Training always happens locally; the model travels inside the Docker image.
 
 ---
 
@@ -650,49 +691,68 @@ activity / product view / cart change, the latest risk and model version, the ho
 
 ## 15. Machine learning
 
+- **Data:** 3,000 simulated sessions (seed 2026) give 60,652 rows. 61.1 % of the rows come from abandoned sessions.
 - **Label:** a session is `1` (abandoned) if it ended without a purchase, `0` if it converted.
 - **No data leakage:** the dataset has one row per "model event" and each row only uses the events up to that moment.
   Purchase and session-end events never create rows, and the session status is never a feature.
 - **Split:** train / validation / test = 70 / 15 / 15 **by session** (`GroupShuffleSplit`), so snapshots of one session
   never appear in two splits.
-- **Candidates:** Logistic Regression (with scaling), Random Forest and XGBoost, all with class balancing.
+- **Candidates:** Logistic Regression (with scaling), Random Forest and XGBoost.
+  - There is no class balancing. Abandoned is the bigger class, and balancing pushed every score about 0.1 below the
+    real abandonment rate.
 - **Selection:** highest validation PR-AUC (better than accuracy when classes are unbalanced).
-- **Export:** the winner is converted to ONNX; the ONNX output is compared with the Python output on 2,000 rows
-  (maximum difference 3·10⁻⁷).
+- **Calibration:** Brier score 0.217 (always guessing the base rate gives 0.241) and expected calibration error 0.035.
+  The scores are already close to the real abandonment rates, so there is no extra calibration step.
+- **Thresholds:**
+  - 37 threshold sets were tried on the validation split with the real policy rules.
+  - 0.65 / 0.70 / 0.80 had the best session-level Youden J.
+  - On the test split they reach 92.5 % of the abandoning sessions and 52.7 % of the converting ones. The old
+    0.40 / 0.65 / 0.80 reached 97.2 % and 66.9 %.
+- **Export:** the winner is converted to ONNX. The ONNX output is compared with the Python output on 2,000 rows
+  (maximum difference 2.7·10⁻⁷).
 - **Parity:** `tests/fixtures/feature_parity.json` contains real event sequences and the features Python computed;
   a Go test replays them and must get the same numbers.
-- **Reports:** `ml/evaluation/reports/` has `metrics.json` plus ROC, precision-recall and confusion-matrix plots for all
-  three models.
+- **Reports:** `ml/evaluation/reports/` has:
+  - `results.md`, a summary of all experiments
+  - `metrics.json`, `study.json` and the simulator reports
+  - ROC, precision-recall, confusion-matrix, calibration and threshold plots
 
 | Model | Split | ROC-AUC | PR-AUC | Precision | Recall | F1 |
 |---|---|---|---|---|---|---|
-| Logistic Regression | test | 0.707 | 0.811 | 0.729 | 0.690 | 0.709 |
-| **Random Forest (selected)** | test | **0.739** | **0.818** | 0.769 | 0.671 | 0.717 |
-| XGBoost | test | 0.704 | 0.796 | 0.751 | 0.659 | 0.702 |
+| Logistic Regression | test | 0.625 | 0.692 | 0.630 | 0.920 | 0.748 |
+| **Random Forest (selected)** | test | **0.670** | **0.725** | 0.640 | 0.915 | 0.753 |
+| XGBoost | test | 0.665 | 0.722 | 0.642 | 0.885 | 0.745 |
 
-The most important features were the search rate, number of searches, events per minute and session duration.
+- **Previous model:** the September model scores 0.661 / 0.712 on the same test sessions. Its earlier 0.739 / 0.818
+  came from an older, smaller dataset (1,024 sessions).
+- **Most important features:** search rate, number of searches, session duration and events per minute.
+- **Weak point:** inside one persona the model can hardly separate buyers from abandoners (ROC-AUC 0.50–0.60). Most of
+  its skill comes from recognising the persona.
 
 ---
 
 ## 16. Measured results
 
-Measured on a laptop (Windows 11 + WSL 2, 8 cores); the load test ran inside WSL next to the API.
+Measured on 3 Dec 2026 on a laptop (Windows 11 + WSL 2, 8 cores). The load test ran inside WSL next to the API.
+More details are in `ml/evaluation/reports/results.md`.
 
 | Metric | Target (spec) | Measured |
 |---|---|---|
-| Events API latency p95 (k6, 50 virtual shoppers, 10 events per request) | < 100 ms | **3.25 ms** (p50 1.62 ms, max 6.52 ms) |
-| Throughput / errors in the load test | — | 38.6 requests/s ≈ 386 events/s, 0 % failed, all 82,380 events stored |
-| Model inference | < 20 ms | p50 0.14 ms, p95 0.35 ms, p99 0.48 ms |
-| Database write (background worker) | — | p50 3.4 ms, p95 7.9 ms, p99 10.3 ms |
-| Valkey cache hit rate | — | 99.98 % |
+| Events API latency p95 (k6, 50 virtual shoppers, 10 events per request) | < 100 ms | **3.07 ms** (p50 1.93 ms, max 46.1 ms) |
+| Throughput / errors in the load test | — | 39.3 requests/s ≈ 390 events/s, 0 % failed, 82,360 events received |
+| Model inference | < 20 ms | p50 0.16 ms, p95 0.31 ms, p99 0.50 ms |
+| Database write (background worker) | — | p50 7.2 ms, p95 10.0 ms, p99 13.1 ms |
+| Valkey cache hit rate | — | 100 % |
 | NATS backlog after the load test | — | 0 messages |
-| Benchmark: feature extraction | — | 590 ns per call |
-| Benchmark: policy decision | — | 117 ns per call |
-| Benchmark: ONNX prediction (Random Forest) | — | 24.6 µs per call |
-| Conversion: treated vs holdout (synthetic data) | — | 24.6 % (325 sessions) vs 8.3 % (24 sessions) |
+| Benchmark: feature extraction | — | 632 ns per call |
+| Benchmark: policy decision | — | 127 ns per call |
+| Benchmark: ONNX prediction (Random Forest) | — | 27.2 µs per call |
+| Conversion of sessions with a decision, treated vs holdout (5,000 simulated sessions) | — | 23.7 % (1,643) vs 17.2 % (1,527): +6.6 points, p < 0.001 |
+| The same with the fallback rules instead of the model | — | +1.1 points, p = 0.73 (not significant) |
 
-The treated-vs-holdout numbers come from simulated shoppers whose click behaviour we programmed ourselves, and the
-holdout group is small, so they only show that the measurement works — not a real business result.
+- The treated-vs-holdout result comes from simulated shoppers whose click behaviour we programmed ourselves (§18).
+- The measured +6.6 points matches the simulator's own log (6.8 points). So it shows that the measurement works; it is
+  not a real business result.
 
 ---
 
@@ -701,9 +761,9 @@ holdout group is small, so they only show that the measurement works — not a r
 | Suite | How to run | What it covers |
 |---|---|---|
 | Go unit tests | `make test` (or `go test ./...` in `apps/api` with CGO) | validation, session state, tokens, rate limit, duplicate check, gzip, features, Go/Python parity, fallback, predictor, policy, metrics, production config |
-| Integration tests | `cd tests/integration && go test -count=1 -v ./...` with the stack running | storage in Valkey and PostgreSQL, duplicates, gzip, invalid requests (400/401/403/413), rate limit (429), purchase → 409, predictions, intervention outcomes, admin auth on every admin route |
+| Integration tests | `cd tests/integration && go test -count=1 -v ./...` with the stack running | storage in Valkey and PostgreSQL, duplicates, gzip, invalid requests (400/401/403/413), rate limit (429), purchase → 409, predictions, no intervention for a closing page, intervention outcomes, admin auth on every admin route |
 | Failure tests | same with `MIRA_FAILURE_TESTS=1` | Valkey stopped → API still answers and data is stored; NATS stopped → events arrive after restart |
-| End-to-end | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | shopping and checkout, offline → events delivered later, intervention click and dismiss, admin login and pages |
+| End-to-end | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | shopping and checkout, a new visit recorded right away, offline → events delivered later, intervention click and dismiss, admin login and pages |
 | Load | `make load` (or `k6 run tests/load/events_load.js`) | throughput, p95 latency and error rate |
 | Benchmarks | `make bench` | feature extraction, policy decision, prediction |
 
@@ -730,8 +790,10 @@ the load test raise both rate limits. Put `ADMIN_USERNAME`/`ADMIN_PASSWORD` in t
 - A visit that is closed before the API has created its session (for example during a Render cold start) is not
   recorded, because events can only be sent with a session token.
 - Behind Render's proxy the per-IP rate limit is best effort; the per-session limit cannot be bypassed.
-- The model is only as good as the synthetic data (ROC-AUC ≈ 0.74) and has never seen real shoppers.
-- The treated-vs-holdout comparison is a simple indication, not a causal proof, and the holdout sample is small.
+- The model is only as good as the synthetic data (ROC-AUC ≈ 0.67) and has never seen real shoppers. Inside one persona
+  it can hardly separate buyers from abandoners.
+- The treated-vs-holdout comparison only measures the effect that the simulator was programmed to have. It is not a
+  causal proof for real shoppers.
 - The API runs as a single instance; the sweeper and metrics assume that.
 - Running the Go API outside Docker needs CGO and the ONNX Runtime library.
 
@@ -748,6 +810,6 @@ this minor project.
 | Vercel (Hobby) | hosting the Next.js web app | https://vercel.com |
 | Render (Free web service) | hosting the Go API as a Docker container | https://render.com |
 | Neon (Free) | managed PostgreSQL | https://neon.tech |
-| Aiven for Valkey (Free) or Upstash (Free) | managed Valkey / Redis-compatible store | https://aiven.io · https://upstash.com |
+| Upstash (Free), or Aiven for Valkey (Free) | managed Redis-protocol store for the session state | https://upstash.com · https://aiven.io |
 | Synadia Cloud (Free) | managed NATS | https://www.synadia.com/cloud |
-| GitHub | source code and the deploy trigger for Vercel and Render | https://github.com |
+| GitHub | source code; Render builds the API image from the public repository | https://github.com |
