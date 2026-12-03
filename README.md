@@ -554,8 +554,8 @@ products; DevTools shows `POST /api/v1/events → 200` without CORS errors; the 
 - Render free services sleep after about 15 minutes without traffic. Render warns that the first request can take 50 s
   or more; in our test (3 Dec 2026, after 18 idle minutes) it took 13.6 s, and the next one 0.17 s. Meanwhile the shop
   shows its loading state and the SDK retries.
-- The free instance has 512 MB of memory and 0.15 CPU. The free plan does not show memory graphs; `docker stats`
-  locally gives an estimate (§16).
+- The free instance has 512 MB of memory and 0.15 CPU. The free plan does not show memory graphs; `docker stats` on
+  the local Compose stack gives an estimate.
 - Training always happens locally; the model travels inside the Docker image.
 
 ---
@@ -753,6 +753,13 @@ More details are in `ml/evaluation/reports/results.md`.
 - The treated-vs-holdout result comes from simulated shoppers whose click behaviour we programmed ourselves (§18).
 - The measured +6.6 points matches the simulator's own log (6.8 points). So it shows that the measurement works; it is
   not a real business result.
+- **Earlier run (September 2026, before the December updates):**
+  - Events API p95 3.25 ms; inference p95 0.35 ms; database write p95 7.9 ms.
+  - Benchmarks: 590 ns, 117 ns and 24.6 µs.
+  - Treated vs holdout: 24.6 % vs 8.3 %, with only 24 holdout sessions.
+- **Live deployment, light sample (3 Dec 2026, 48 events):**
+  - Events API p50 6.0 ms and inference p50 0.20 ms on Render's free instance.
+  - A browser round trip from our laptop took about 110–240 ms.
 
 ---
 
@@ -783,7 +790,12 @@ the load test raise both rate limits. Put `ADMIN_USERNAME`/`ADMIN_PASSWORD` in t
 
 ## 19. Limitations
 
-- Render's free plan sleeps when idle, so the first request after a pause is slow.
+- Render's free plan sleeps when idle, so the first request after a pause is slow (13.6 s in our test).
+- The free plans have limits:
+  - Render: 512 MB and 0.15 CPU.
+  - Neon: 100 compute-hours per month. While the API is awake, its sweeper keeps the database awake too.
+  - Upstash: 500,000 commands per month.
+  - Synadia Cloud: one NATS connection, so only one API instance can be connected at a time.
 - Core NATS has no disk persistence. While the API knows that NATS is reconnecting it buffers messages and delivers them
   later, but a message published in the short moment before it notices a dead connection, or still in memory when the
   API process stops, is lost (JetStream would fix this).
