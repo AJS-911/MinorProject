@@ -37,12 +37,15 @@ def compute_metrics(y_true, probabilities, threshold=0.5):
     }
 
 
-def plot_curve(x_values, y_values, labels, path, show_diagonal=False):
+def plot_curve(series, labels, path, show_diagonal=False):
     figure, axis = plt.subplots(figsize=(5, 4))
-    axis.plot(x_values, y_values)
+    for name, (x_values, y_values) in series.items():
+        axis.plot(x_values, y_values, label=name)
     if show_diagonal:
         axis.plot([0, 1], [0, 1], linestyle="--", color="gray")
-    axis.set(xlabel=labels[0], ylabel=labels[1], title=labels[2])
+    axis.set(xlabel=labels[0], ylabel=labels[1], title=labels[2], ylim=(0, 1.02))
+    if len(series) > 1:
+        axis.legend()
     figure.tight_layout()
     figure.savefig(path, dpi=120)
     plt.close(figure)
@@ -68,14 +71,14 @@ def save_plots(model_name, y_true, probabilities, threshold=0.5):
 
     false_positive_rate, true_positive_rate, _ = roc_curve(y_true, probabilities)
     plot_curve(
-        false_positive_rate, true_positive_rate,
+        {model_name: (false_positive_rate, true_positive_rate)},
         ("False positive rate", "True positive rate", f"ROC curve - {model_name}"),
         REPORTS_DIR / f"roc_{model_name}.png", show_diagonal=True,
     )
 
     precision, recall, _ = precision_recall_curve(y_true, probabilities)
     plot_curve(
-        recall, precision,
+        {model_name: (recall, precision)},
         ("Recall", "Precision", f"Precision-recall curve - {model_name}"),
         REPORTS_DIR / f"pr_{model_name}.png",
     )
@@ -97,4 +100,4 @@ def feature_importance(model, feature_names):
 
 def write_json(data, path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    path.write_text(json.dumps(data, indent=2) + "\n", newline="\n")

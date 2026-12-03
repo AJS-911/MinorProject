@@ -15,6 +15,14 @@ SESSION_EVENTS_QUERY = (
     "ORDER BY session_id, event_time, received_at"
 )
 
+SESSION_OUTCOMES_QUERY = (
+    "SELECT s.session_id, s.status, s.is_holdout, count(i.intervention_id) AS interventions, "
+    "count(*) FILTER (WHERE i.clicked) AS clicked "
+    "FROM sessions s LEFT JOIN interventions i ON i.session_id = s.session_id "
+    "WHERE s.session_id = ANY(%s) "
+    "GROUP BY s.session_id, s.status, s.is_holdout"
+)
+
 
 def connect():
     if not DATABASE_URL:
@@ -33,3 +41,7 @@ def load_events(conn, session_ids):
     for row in rows:
         events_by_session.setdefault(row["session_id"], []).append(row)
     return events_by_session
+
+
+def load_session_outcomes(conn, session_ids):
+    return conn.execute(SESSION_OUTCOMES_QUERY, (session_ids,)).fetchall()

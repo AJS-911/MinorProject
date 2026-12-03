@@ -1,20 +1,23 @@
 import argparse
+import csv
 import random
 import time
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import requests
 
 from simulator.personas import PERSONAS, plan_session
-from src.config import API_URL
+from src.config import API_URL, SIMULATION_LOG_FILE
 
 CRITICAL_EVENTS = {
     "SESSION_START", "REMOVE_FROM_CART", "CHECKOUT_START", "CHECKOUT_EXIT", "PURCHASE", "IDLE", "SESSION_END",
 }
 BATCH_SIZE = 10
 MAX_ATTEMPTS = 5
+LOG_COLUMNS = ["session_id", "persona", "planned_outcome"]
 
 
 class SessionClosed(Exception):
@@ -94,10 +97,9 @@ class SessionRun:
         self.rng = rng
         self.intervention_effect = intervention_effect
 
-    def run(self, persona, will_buy, journey):
+    def run(self, session_id, token, persona, will_buy, journey):
         events = journey.events
         shift_to_now(events)
-        session_id, token = create_session(self.http, self.api_url)
         headers = {"Authorization": f"Bearer {token}"}
         url = f"{self.api_url}/api/v1/events"
 
@@ -124,24 +126,37 @@ class SessionRun:
         return converted
 
 
-def simulate(session_count, seed, api_url, intervention_effect):
+def outcome_name(converted):
+    return "converted" if converted else "abandoned"
+
+
+def simulate(session_count, seed, api_url, intervention_effect, log_file):
     rng = random.Random(seed)
     http = requests.Session()
     products = load_products(http, api_url)
     session_run = SessionRun(http, api_url, rng, intervention_effect)
     outcomes = Counter()
 
-    for number in range(1, session_count + 1):
-        persona, will_buy, journey = plan_session(products, rng)
-        try:
-            converted = session_run.run(persona, will_buy, journey)
-        except SessionClosed:
-            print("  a session was closed early")
-            converted = will_buy
-        outcomes[(persona, "converted" if converted else "abandoned")] += 1
+    new_log = not log_file.exists()
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with log_file.open("a", newline="") as handle:
+        log = csv.writer(handle)
+        if new_log:
+            log.writerow(LOG_COLUMNS)
 
-        if number % 100 == 0:
-            print(f"Simulated {number}/{session_count} sessions")
+        for number in range(1, session_count + 1):
+            persona, will_buy, journey = plan_session(products, rng)
+            session_id, token = create_session(http, api_url)
+            log.writerow([session_id, persona, outcome_name(will_buy)])
+            try:
+                converted = session_run.run(session_id, token, persona, will_buy, journey)
+            except SessionClosed:
+                print("  a session was closed early")
+                converted = will_buy
+            outcomes[(persona, outcome_name(converted))] += 1
+
+            if number % 100 == 0:
+                print(f"Simulated {number}/{session_count} sessions")
 
     return outcomes
 
@@ -158,11 +173,13 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--api-url", default=API_URL)
     parser.add_argument("--intervention-effect", type=float, default=0.15)
+    parser.add_argument("--log-file", type=Path, default=SIMULATION_LOG_FILE)
     args = parser.parse_args()
 
     started = time.time()
-    outcomes = simulate(args.sessions, args.seed, args.api_url, args.intervention_effect)
+    outcomes = simulate(args.sessions, args.seed, args.api_url, args.intervention_effect, args.log_file)
     print_outcomes(outcomes)
+    print(f"Sessions and personas were added to {args.log_file}")
     print(f"\nDone in {time.time() - started:.0f}s. Wait about 3 minutes so abandoned sessions get closed, then build the dataset.")
 
 

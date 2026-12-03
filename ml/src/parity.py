@@ -67,7 +67,7 @@ def main():
     }
 
     PARITY_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PARITY_FILE.write_text(json.dumps(fixture, indent=2) + "\n")
+    PARITY_FILE.write_text(json.dumps(fixture, indent=2) + "\n", newline="\n")
     print(f"Wrote {len(chosen)} sessions to {PARITY_FILE}")
 
 

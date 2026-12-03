@@ -14,6 +14,7 @@ API_URL = os.getenv("API_URL", "http://localhost:8080")
 
 DATA_DIR = ML_DIR / "data"
 DATASET_FILE = DATA_DIR / "dataset.csv"
+SIMULATION_LOG_FILE = DATA_DIR / "simulated_sessions.csv"
 MODELS_DIR = ML_DIR / "models"
 BEST_MODEL_FILE = MODELS_DIR / "best_model.joblib"
 ONNX_FILE = MODELS_DIR / "mira_risk_model.onnx"

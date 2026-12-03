@@ -18,11 +18,12 @@ RANDOM_STATE = 42
 def load_dataset():
     if not DATASET_FILE.exists():
         raise SystemExit("Dataset not found. Run `python -m src.dataset` first.")
-    dataset = pd.read_csv(DATASET_FILE)
+    return pd.read_csv(DATASET_FILE)
+
+
+def model_inputs(dataset):
     features = dataset[FEATURE_NAMES].to_numpy(dtype="float32")
-    labels = dataset["label"].to_numpy()
-    groups = dataset["session_id"].to_numpy()
-    return features, labels, groups
+    return features, dataset["label"].to_numpy(), dataset["session_id"].to_numpy()
 
 
 def split_by_session(features, labels, groups):
@@ -44,21 +45,18 @@ def split_by_session(features, labels, groups):
     return splits
 
 
-def build_candidates(train_labels):
-    negatives = int((train_labels == 0).sum())
-    positives = int((train_labels == 1).sum())
+def build_candidates():
     return {
         "logistic_regression": Pipeline([
             ("scaler", StandardScaler()),
-            ("model", LogisticRegression(max_iter=1000, class_weight="balanced")),
+            ("model", LogisticRegression(max_iter=1000)),
         ]),
         "random_forest": RandomForestClassifier(
-            n_estimators=200, max_depth=10, min_samples_leaf=5,
-            class_weight="balanced", random_state=RANDOM_STATE, n_jobs=-1,
+            n_estimators=200, max_depth=10, min_samples_leaf=5, random_state=RANDOM_STATE, n_jobs=-1,
         ),
         "xgboost": XGBClassifier(
             n_estimators=300, max_depth=5, learning_rate=0.05, subsample=0.9, colsample_bytree=0.9,
-            scale_pos_weight=negatives / positives, eval_metric="logloss", random_state=RANDOM_STATE,
+            eval_metric="logloss", random_state=RANDOM_STATE,
         ),
     }
 
@@ -87,13 +85,13 @@ def print_comparison(results, selected):
 
 
 def main():
-    features, labels, groups = load_dataset()
+    features, labels, groups = model_inputs(load_dataset())
     splits = split_by_session(features, labels, groups)
     train_x, train_y = features[splits["train"]], labels[splits["train"]]
 
     results = {}
     trained_models = {}
-    for name, model in build_candidates(train_y).items():
+    for name, model in build_candidates().items():
         print(f"Training {name}...")
         model.fit(train_x, train_y)
         trained_models[name] = model
