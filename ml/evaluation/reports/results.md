@@ -168,6 +168,12 @@ API.
   - Inference: 0.16 / 0.31 / 0.50 ms.
   - Database write: 7.2 / 10.0 / 13.1 ms.
   - 82,360 events received, 0 fallback predictions, Valkey hit rate 100 %, NATS backlog 0, 0 database write errors.
+- **The same load test in Docker Compose** (the whole stack in Docker Desktop, k6 as a container):
+  - 8,282 requests, 0 % failed; request latency p50 2.10 ms, p95 3.26 ms, max 14.2 ms.
+  - Events API 1.70 / 2.72 / 3.54 ms; inference 0.16 / 0.30 / 0.51 ms; database write 7.97 / 12.8 / 27.9 ms.
+  - The API container used 0.16 of a CPU core and about 95 MiB of memory (88 MiB when idle).
+  - The first Docker run used 2.7 cores with a p95 of 7.17 ms, because ONNX Runtime's default thread pool kept its
+    idle threads spinning. The API now gives each session one intra-op thread.
 - **Go benchmarks** (time per call): feature extraction 632 ns, policy decision 127 ns, ONNX prediction 27.2 µs.
 - **Persistence worker:** writes about 250 messages per second. A burst of about 975 events/s queued about 15,000
   messages in NATS, and they were written within about 70 s.

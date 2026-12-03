@@ -364,7 +364,9 @@ The API loads the model with ONNX Runtime **1.29.0** (matching `onnxruntime_go v
 official Linux library (`libonnxruntime.so.1.29.0`) from Microsoft's `onnxruntime` 1.29.0 wheel on PyPI and checks the
 wheel's SHA-256 first, because the GitHub release downloads are no longer available. To run the API without Docker you need a C compiler (CGO) and the library for
 your OS; set `ONNXRUNTIME_LIB_PATH` to it. If the library or model is missing the API still works and uses the
-rule-based fallback (`rules-v1`).
+rule-based fallback (`rules-v1`). Each ONNX Runtime session uses one intra-op thread: with the default thread pool the
+idle worker threads kept spinning between predictions and used about 2.7 CPU cores in Docker, while one thread scores a
+single row just as fast.
 
 ---
 
@@ -555,7 +557,9 @@ products; DevTools shows `POST /api/v1/events → 200` without CORS errors; the 
   or more; in our test (3 Dec 2026, after 18 idle minutes) it took 13.6 s, and the next one 0.17 s. Meanwhile the shop
   shows its loading state and the SDK retries.
 - The free instance has 512 MB of memory and 0.15 CPU. The free plan does not show memory graphs; `docker stats` on
-  the local Compose stack gives an estimate.
+  the local Compose stack gives an estimate. On 3 Dec 2026 the API container used 88 MiB when idle and about 95 MiB and
+  0.16 of a CPU core under the k6 load (39 requests/s), so memory is not a concern and the CPU limit only matters for
+  sustained traffic.
 - Training always happens locally; the model travels inside the Docker image.
 
 ---
@@ -753,6 +757,11 @@ More details are in `ml/evaluation/reports/results.md`.
 - The treated-vs-holdout result comes from simulated shoppers whose click behaviour we programmed ourselves (§18).
 - The measured +6.6 points matches the simulator's own log (6.8 points). So it shows that the measurement works; it is
   not a real business result.
+- **Docker Compose run (3 Dec 2026, the whole stack in Docker Desktop, k6 as a container):**
+  - Events API p95 3.26 ms (p50 2.10 ms, max 14.2 ms); 8,282 requests, 0 % failed.
+  - Inference p95 0.30 ms; database write p95 12.8 ms.
+  - The API container used 0.16 of a CPU core and about 95 MiB. Before the ONNX Runtime thread fix (§7) the same run
+    used 2.7 cores and had a p95 of 7.17 ms.
 - **Earlier run (September 2026, before the December updates):**
   - Events API p95 3.25 ms; inference p95 0.35 ms; database write p95 7.9 ms.
   - Benchmarks: 590 ns, 117 ns and 24.6 µs.
@@ -777,6 +786,8 @@ More details are in `ml/evaluation/reports/results.md`.
 **Test mode:** some tests need an intervention quickly. Start the API with `RISK_LOW_THRESHOLD=0.05`,
 `MIN_EVENTS_FOR_INTERVENTION=3`, `HOLDOUT_PERCENT=0` and keep `RATE_LIMIT_EVENTS_PER_MINUTE=120` for the flood test; for
 the load test raise both rate limits. Put `ADMIN_USERNAME`/`ADMIN_PASSWORD` in the environment for the admin tests.
+Admin logins are limited to five per minute per IP address, so wait a minute between the integration tests and the
+end-to-end admin test; otherwise the admin test's login can get `429`.
 
 ---
 
