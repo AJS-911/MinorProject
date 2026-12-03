@@ -355,8 +355,9 @@ python -c "import secrets; print(secrets.token_hex(32))"
 - **NATS:** only a URL is needed (`NATS_URL`, plus `NATS_CREDS_FILE` for Synadia Cloud). Subjects are created automatically.
 
 ### ONNX Runtime
-The API loads the model with ONNX Runtime **1.29.0** (matching `onnxruntime_go v1.36.0`). The Docker image downloads the
-official Linux library automatically. To run the API without Docker you need a C compiler (CGO) and the library for
+The API loads the model with ONNX Runtime **1.29.0** (matching `onnxruntime_go v1.36.0`). The Docker image takes the
+official Linux library (`libonnxruntime.so.1.29.0`) from Microsoft's `onnxruntime` 1.29.0 wheel on PyPI and checks the
+wheel's SHA-256 first, because the GitHub release downloads are no longer available. To run the API without Docker you need a C compiler (CGO) and the library for
 your OS; set `ONNXRUNTIME_LIB_PATH` to it. If the library or model is missing the API still works and uses the
 rule-based fallback (`rules-v1`).
 
