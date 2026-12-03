@@ -30,6 +30,14 @@ test("shopper can search, add to cart and place an order", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Thank you for your order!" })).toBeVisible();
 });
 
+test("a new visit is recorded right away", async ({ page }) => {
+  const firstBatch = page.waitForResponse(isEventsResponse, { timeout: 3_000 });
+  await page.goto("/");
+
+  const body = await (await firstBatch).json();
+  expect(body.accepted).toBeGreaterThan(0);
+});
+
 test("events recorded while offline are delivered when the connection returns", async ({ page, context }) => {
   await closeInterventionsAutomatically(page);
   await page.goto("/product/101");

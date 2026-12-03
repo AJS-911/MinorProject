@@ -54,9 +54,17 @@ async function createSession(): Promise<ActiveSession> {
   return { sessionId: created.session_id, token: created.token, isNew: true };
 }
 
+function isUsable(session: StoredSession | null): session is StoredSession {
+  return session !== null && new Date(session.expires_at).getTime() - Date.now() > MIN_REMAINING_MS;
+}
+
+export function hasSession(): boolean {
+  return isUsable(readSession());
+}
+
 export function getSession(): Promise<ActiveSession> {
   const saved = readSession();
-  if (saved && new Date(saved.expires_at).getTime() - Date.now() > MIN_REMAINING_MS) {
+  if (isUsable(saved)) {
     return Promise.resolve({ sessionId: saved.session_id, token: saved.token, isNew: false });
   }
 

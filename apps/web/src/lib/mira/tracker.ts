@@ -1,5 +1,5 @@
 import { newEventId } from "./ids";
-import { clearSession, getSession } from "./session";
+import { clearSession, getSession, hasSession } from "./session";
 import { RejectedBatchError, SessionClosedError, sendBatch } from "./transport";
 import type { Intervention, MiraEvent, MiraEventType, TrackFields } from "./types";
 
@@ -55,7 +55,7 @@ class MiraTracker {
 
   track(eventType: MiraEventType, fields: TrackFields = {}): Promise<void> {
     this.addToQueue(eventType, fields);
-    if (CRITICAL_EVENTS.has(eventType) || this.queue.length >= BATCH_SIZE) {
+    if (CRITICAL_EVENTS.has(eventType) || this.queue.length >= BATCH_SIZE || !hasSession()) {
       return this.flush(false);
     }
     return Promise.resolve();
