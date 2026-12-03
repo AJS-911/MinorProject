@@ -389,7 +389,7 @@ Never commit real secrets. The `.env.example` files only contain harmless exampl
 | `MODEL_PATH` / `MODEL_METADATA_PATH` | `../../ml/models/...` | ONNX model and metadata (Docker image sets `/app/models/...`) |
 | `ONNXRUNTIME_LIB_PATH` | empty | path to the ONNX Runtime library (Docker image sets it) |
 | `INFERENCE_TIMEOUT_MS` | `50` | slower predictions use the fallback rules |
-| `RISK_LOW_THRESHOLD` / `RISK_MEDIUM_THRESHOLD` / `RISK_HIGH_THRESHOLD` | `0.40` / `0.65` / `0.80` | risk bands of the policy |
+| `RISK_LOW_THRESHOLD` / `RISK_MEDIUM_THRESHOLD` / `RISK_HIGH_THRESHOLD` | `0.65` / `0.70` / `0.80` | risk bands of the policy (chosen in the threshold study, see §15) |
 | `INTERVENTION_COOLDOWN_SECONDS` | `60` | minimum gap between interventions |
 | `MAX_INTERVENTIONS_PER_SESSION` | `2` | intervention budget |
 | `MIN_EVENTS_FOR_INTERVENTION` | `5` | minimum shopper actions before any intervention |

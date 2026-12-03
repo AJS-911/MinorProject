@@ -1,0 +1,102 @@
+{
+  "sessions_logged": 5000,
+  "sessions_finished": 5000,
+  "conversion_rate": 0.348,
+  "sessions_with_intervention": 0.185,
+  "interventions_per_session": 0.2896,
+  "intervened_planned_to_abandon": 0.7103,
+  "planned_abandoners_reached": 0.1999,
+  "planned_buyers_reached": 0.1564,
+  "click_rate": 0.4003,
+  "rescued_by_group": {
+    "holdout": 0,
+    "treated": 26
+  },
+  "all_sessions": {
+    "holdout": {
+      "sessions": 2499,
+      "converted": 889,
+      "conversion_rate": 0.3557,
+      "ci95": [
+        0.3372,
+        0.3747
+      ]
+    },
+    "treated": {
+      "sessions": 2501,
+      "converted": 851,
+      "conversion_rate": 0.3403,
+      "ci95": [
+        0.322,
+        0.3591
+      ]
+    },
+    "treated_vs_holdout": {
+      "difference": -0.0155,
+      "difference_ci95": [
+        -0.0419,
+        0.0109
+      ],
+      "z_score": -1.149,
+      "z_test_p_value": 0.251,
+      "fisher_p_value": 0.259
+    }
+  },
+  "sessions_with_intervention_decision": {
+    "holdout": {
+      "sessions": 445,
+      "converted": 139,
+      "conversion_rate": 0.3124,
+      "ci95": [
+        0.2711,
+        0.3569
+      ]
+    },
+    "treated": {
+      "sessions": 480,
+      "converted": 155,
+      "conversion_rate": 0.3229,
+      "ci95": [
+        0.2826,
+        0.366
+      ]
+    },
+    "treated_vs_holdout": {
+      "difference": 0.0106,
+      "difference_ci95": [
+        -0.0495,
+        0.0706
+      ],
+      "z_score": 0.345,
+      "z_test_p_value": 0.73,
+      "fisher_p_value": 0.777
+    }
+  },
+  "personas": {
+    "cart_abandoner": {
+      "sessions": 745,
+      "conversion_rate": 0.153,
+      "sessions_with_intervention": 0.0
+    },
+    "checkout_hesitator": {
+      "sessions": 807,
+      "conversion_rate": 0.3209,
+      "sessions_with_intervention": 0.9752
+    },
+    "comparer": {
+      "sessions": 958,
+      "conversion_rate": 0.4457,
+      "sessions_with_intervention": 0.0971
+    },
+    "focused_buyer": {
+      "sessions": 1026,
+      "conversion_rate": 0.8645,
+      "sessions_with_intervention": 0.0439
+    },
+    "window_shopper": {
+      "sessions": 1464,
+      "conversion_rate": 0.0362,
+      "sessions_with_intervention": 0.0
+    }
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "version": "random_forest-20260925-1435",
+  "version": "random_forest-20261203-0744",
   "algorithm": "random_forest",
   "feature_names": [
     "session_duration_sec",
@@ -29,130 +29,130 @@
   ],
   "input_name": "input",
   "output_name": "probabilities",
-  "trained_at": "2026-09-25T14:35:02+00:00",
-  "training_rows": 14480,
+  "trained_at": "2026-12-03T07:44:38+00:00",
+  "training_rows": 42107,
   "metrics": {
-    "roc_auc": 0.7391,
-    "pr_auc": 0.8177,
-    "precision": 0.7688,
-    "recall": 0.6714,
-    "f1": 0.7168,
+    "roc_auc": 0.6701,
+    "pr_auc": 0.7253,
+    "precision": 0.6396,
+    "recall": 0.9151,
+    "f1": 0.7529,
     "confusion_matrix": [
       [
-        750,
-        381
+        871,
+        2844
       ],
       [
-        620,
-        1267
+        468,
+        5047
       ]
     ]
   },
   "candidates": {
     "logistic_regression": {
       "validation": {
-        "roc_auc": 0.626,
-        "pr_auc": 0.729,
-        "precision": 0.6604,
-        "recall": 0.5837,
-        "f1": 0.6197,
+        "roc_auc": 0.6414,
+        "pr_auc": 0.714,
+        "precision": 0.6358,
+        "recall": 0.9249,
+        "f1": 0.7536,
         "confusion_matrix": [
           [
-            668,
-            563
+            815,
+            2944
           ],
           [
-            781,
-            1095
+            417,
+            5139
           ]
         ]
       },
       "test": {
-        "roc_auc": 0.707,
-        "pr_auc": 0.8115,
-        "precision": 0.7293,
-        "recall": 0.6895,
-        "f1": 0.7088,
+        "roc_auc": 0.6254,
+        "pr_auc": 0.6924,
+        "precision": 0.6299,
+        "recall": 0.9195,
+        "f1": 0.7477,
         "confusion_matrix": [
           [
-            648,
-            483
+            736,
+            2979
           ],
           [
-            586,
-            1301
+            444,
+            5071
           ]
         ]
       }
     },
     "random_forest": {
       "validation": {
-        "roc_auc": 0.7047,
-        "pr_auc": 0.7615,
-        "precision": 0.7369,
-        "recall": 0.6375,
-        "f1": 0.6836,
+        "roc_auc": 0.6863,
+        "pr_auc": 0.7434,
+        "precision": 0.6421,
+        "recall": 0.919,
+        "f1": 0.756,
         "confusion_matrix": [
           [
-            804,
-            427
+            913,
+            2846
           ],
           [
-            680,
-            1196
+            450,
+            5106
           ]
         ]
       },
       "test": {
-        "roc_auc": 0.7391,
-        "pr_auc": 0.8177,
-        "precision": 0.7688,
-        "recall": 0.6714,
-        "f1": 0.7168,
+        "roc_auc": 0.6701,
+        "pr_auc": 0.7253,
+        "precision": 0.6396,
+        "recall": 0.9151,
+        "f1": 0.7529,
         "confusion_matrix": [
           [
-            750,
-            381
+            871,
+            2844
           ],
           [
-            620,
-            1267
+            468,
+            5047
           ]
         ]
       }
     },
     "xgboost": {
       "validation": {
-        "roc_auc": 0.6962,
-        "pr_auc": 0.7526,
-        "precision": 0.7343,
-        "recall": 0.6498,
-        "f1": 0.6895,
+        "roc_auc": 0.6866,
+        "pr_auc": 0.7419,
+        "precision": 0.6478,
+        "recall": 0.8976,
+        "f1": 0.7525,
         "confusion_matrix": [
           [
-            790,
-            441
+            1048,
+            2711
           ],
           [
-            657,
-            1219
+            569,
+            4987
           ]
         ]
       },
       "test": {
-        "roc_auc": 0.7042,
-        "pr_auc": 0.7965,
-        "precision": 0.7515,
-        "recall": 0.6587,
-        "f1": 0.7021,
+        "roc_auc": 0.6647,
+        "pr_auc": 0.7216,
+        "precision": 0.6422,
+        "recall": 0.8854,
+        "f1": 0.7445,
         "confusion_matrix": [
           [
-            720,
-            411
+            995,
+            2720
           ],
           [
-            644,
-            1243
+            632,
+            4883
           ]
         ]
       }
@@ -161,111 +161,111 @@
   "feature_importance": [
     {
       "feature": "searches_per_minute",
-      "importance": 0.181
+      "importance": 0.1478
     },
     {
       "feature": "search_count",
-      "importance": 0.1586
-    },
-    {
-      "feature": "events_per_minute",
-      "importance": 0.0935
+      "importance": 0.1288
     },
     {
       "feature": "session_duration_sec",
-      "importance": 0.0899
+      "importance": 0.0998
     },
     {
-      "feature": "event_count",
-      "importance": 0.0525
-    },
-    {
-      "feature": "product_repetition",
-      "importance": 0.0428
-    },
-    {
-      "feature": "time_since_product_view_sec",
-      "importance": 0.0407
-    },
-    {
-      "feature": "cart_value",
-      "importance": 0.0396
-    },
-    {
-      "feature": "unique_products",
-      "importance": 0.0354
-    },
-    {
-      "feature": "click_count",
-      "importance": 0.0344
+      "feature": "events_per_minute",
+      "importance": 0.081
     },
     {
       "feature": "time_since_cart_change_sec",
-      "importance": 0.031
+      "importance": 0.0529
+    },
+    {
+      "feature": "event_count",
+      "importance": 0.0456
+    },
+    {
+      "feature": "cart_value",
+      "importance": 0.0434
+    },
+    {
+      "feature": "time_since_product_view_sec",
+      "importance": 0.0417
+    },
+    {
+      "feature": "product_repetition",
+      "importance": 0.0393
+    },
+    {
+      "feature": "click_count",
+      "importance": 0.0385
+    },
+    {
+      "feature": "cart_items",
+      "importance": 0.0323
+    },
+    {
+      "feature": "session_stage",
+      "importance": 0.0312
+    },
+    {
+      "feature": "cart_instability",
+      "importance": 0.029
     },
     {
       "feature": "products_viewed",
       "importance": 0.0287
     },
     {
-      "feature": "session_stage",
-      "importance": 0.028
-    },
-    {
       "feature": "page_views",
-      "importance": 0.0263
+      "importance": 0.0273
     },
     {
-      "feature": "cart_changes",
-      "importance": 0.0213
-    },
-    {
-      "feature": "cart_items",
-      "importance": 0.02
-    },
-    {
-      "feature": "cart_instability",
-      "importance": 0.0196
-    },
-    {
-      "feature": "checkout_duration_sec",
-      "importance": 0.0135
+      "feature": "unique_products",
+      "importance": 0.0269
     },
     {
       "feature": "cart_additions",
-      "importance": 0.0119
+      "importance": 0.0235
+    },
+    {
+      "feature": "cart_changes",
+      "importance": 0.0193
     },
     {
       "feature": "checkout_started",
-      "importance": 0.0109
+      "importance": 0.0176
     },
     {
-      "feature": "idle_count",
-      "importance": 0.0074
+      "feature": "checkout_duration_sec",
+      "importance": 0.0165
     },
     {
       "feature": "time_since_last_activity_sec",
-      "importance": 0.0069
+      "importance": 0.0098
+    },
+    {
+      "feature": "idle_count",
+      "importance": 0.0097
     },
     {
       "feature": "checkout_exits",
-      "importance": 0.0032
+      "importance": 0.0066
     },
     {
       "feature": "cart_removals",
-      "importance": 0.0029
+      "importance": 0.0027
     }
   ],
   "dataset": {
-    "rows": 20605,
-    "sessions": 1024,
-    "positive_rate": 0.6316,
-    "train_rows": 14480,
-    "train_sessions": 716,
-    "validation_rows": 3107,
-    "validation_sessions": 154,
-    "test_rows": 3018,
-    "test_sessions": 154
+    "rows": 60652,
+    "sessions": 3000,
+    "positive_rate": 0.6112,
+    "train_rows": 42107,
+    "train_sessions": 2100,
+    "validation_rows": 9315,
+    "validation_sessions": 450,
+    "test_rows": 9230,
+    "test_sessions": 450
   },
-  "onnx_max_difference": 3.154858678744432e-07
+  "onnx_max_difference": 2.7220249210202496e-07
 }

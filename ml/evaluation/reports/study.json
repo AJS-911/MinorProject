@@ -1,0 +1,1451 @@
+{
+  "model": "random_forest",
+  "policy_rules": {
+    "min_events": 5,
+    "max_per_session": 2,
+    "cooldown_seconds": 60
+  },
+  "reliability_bins_test": [
+    {
+      "range": "0.0-0.1",
+      "rows": 231,
+      "mean_score": 0.0713,
+      "abandon_rate": 0.0693
+    },
+    {
+      "range": "0.1-0.2",
+      "rows": 228,
+      "mean_score": 0.139,
+      "abandon_rate": 0.1579
+    },
+    {
+      "range": "0.2-0.3",
+      "rows": 51,
+      "mean_score": 0.2304,
+      "abandon_rate": 0.1765
+    },
+    {
+      "range": "0.3-0.4",
+      "rows": 53,
+      "mean_score": 0.3673,
+      "abandon_rate": 0.6038
+    },
+    {
+      "range": "0.4-0.5",
+      "rows": 776,
+      "mean_score": 0.4545,
+      "abandon_rate": 0.4832
+    },
+    {
+      "range": "0.5-0.6",
+      "rows": 2073,
+      "mean_score": 0.556,
+      "abandon_rate": 0.494
+    },
+    {
+      "range": "0.6-0.7",
+      "rows": 2233,
+      "mean_score": 0.644,
+      "abandon_rate": 0.6122
+    },
+    {
+      "range": "0.7-0.8",
+      "rows": 3032,
+      "mean_score": 0.7495,
+      "abandon_rate": 0.7319
+    },
+    {
+      "range": "0.8-0.9",
+      "rows": 505,
+      "mean_score": 0.8279,
+      "abandon_rate": 0.7782
+    },
+    {
+      "range": "0.9-1.0",
+      "rows": 48,
+      "mean_score": 0.933,
+      "abandon_rate": 0.9167
+    }
+  ],
+  "comparison": {
+    "selected": {
+      "roc_auc": 0.6701,
+      "pr_auc": 0.7253,
+      "precision": 0.6396,
+      "recall": 0.9151,
+      "f1": 0.7529,
+      "confusion_matrix": [
+        [
+          871,
+          2844
+        ],
+        [
+          468,
+          5047
+        ]
+      ],
+      "brier": 0.2174,
+      "brier_base_rate": 0.2409,
+      "expected_calibration_error": 0.0348
+    },
+    "previous": {
+      "roc_auc": 0.6605,
+      "pr_auc": 0.7124,
+      "precision": 0.7044,
+      "recall": 0.6649,
+      "f1": 0.6841,
+      "confusion_matrix": [
+        [
+          2176,
+          1539
+        ],
+        [
+          1848,
+          3667
+        ]
+      ],
+      "brier": 0.2271,
+      "brier_base_rate": 0.2409,
+      "expected_calibration_error": 0.083
+    }
+  },
+  "proposed_thresholds": {
+    "low": 0.65,
+    "medium": 0.7,
+    "high": 0.8
+  },
+  "validation_policy": {
+    "current": {
+      "thresholds": {
+        "low": 0.4,
+        "medium": 0.65,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.0613,
+        "low": 0.4648,
+        "medium": 0.4205,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.1366,
+        "low": 0.5058,
+        "medium": 0.7358,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.014,
+        "low": 0.3942,
+        "medium": 0.5187,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8422,
+      "abandoned_sessions_reached": 0.9649,
+      "converted_sessions_reached": 0.6303,
+      "youden_j": 0.3346,
+      "reached_sessions_abandon_rate": 0.7256,
+      "interventions_per_session": 1.4089
+    },
+    "proposed": {
+      "thresholds": {
+        "low": 0.65,
+        "medium": 0.7,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.5261,
+        "low": 0.098,
+        "medium": 0.3225,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4628,
+        "low": 0.6583,
+        "medium": 0.7593,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.4082,
+        "low": 0.1082,
+        "medium": 0.4105,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7689,
+      "abandoned_sessions_reached": 0.9228,
+      "converted_sessions_reached": 0.503,
+      "youden_j": 0.4198,
+      "reached_sessions_abandon_rate": 0.7601,
+      "interventions_per_session": 1.18
+    }
+  },
+  "test_policy": {
+    "current": {
+      "thresholds": {
+        "low": 0.4,
+        "medium": 0.65,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.061,
+        "low": 0.4553,
+        "medium": 0.4238,
+        "high": 0.0599
+      },
+      "band_abandon_rate": {
+        "none": 0.1652,
+        "low": 0.5245,
+        "medium": 0.7109,
+        "high": 0.7902
+      },
+      "band_recall": {
+        "none": 0.0169,
+        "low": 0.3996,
+        "medium": 0.5043,
+        "high": 0.0792
+      },
+      "sessions_reached": 0.8578,
+      "abandoned_sessions_reached": 0.9715,
+      "converted_sessions_reached": 0.6686,
+      "youden_j": 0.3029,
+      "reached_sessions_abandon_rate": 0.7073,
+      "interventions_per_session": 1.4089
+    },
+    "proposed": {
+      "thresholds": {
+        "low": 0.65,
+        "medium": 0.7,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.5163,
+        "low": 0.0953,
+        "medium": 0.3285,
+        "high": 0.0599
+      },
+      "band_abandon_rate": {
+        "none": 0.4821,
+        "low": 0.6386,
+        "medium": 0.7319,
+        "high": 0.7902
+      },
+      "band_recall": {
+        "none": 0.4165,
+        "low": 0.1019,
+        "medium": 0.4024,
+        "high": 0.0792
+      },
+      "sessions_reached": 0.7756,
+      "abandoned_sessions_reached": 0.9253,
+      "converted_sessions_reached": 0.5266,
+      "youden_j": 0.3986,
+      "reached_sessions_abandon_rate": 0.745,
+      "interventions_per_session": 1.1533
+    }
+  },
+  "threshold_grid": [
+    {
+      "thresholds": {
+        "low": 0.4,
+        "medium": 0.65,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.0613,
+        "low": 0.4648,
+        "medium": 0.4205,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.1366,
+        "low": 0.5058,
+        "medium": 0.7358,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.014,
+        "low": 0.3942,
+        "medium": 0.5187,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8422,
+      "abandoned_sessions_reached": 0.9649,
+      "converted_sessions_reached": 0.6303,
+      "youden_j": 0.3346,
+      "reached_sessions_abandon_rate": 0.7256,
+      "interventions_per_session": 1.4089
+    },
+    {
+      "thresholds": {
+        "low": 0.45,
+        "medium": 0.65,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.1013,
+        "low": 0.4248,
+        "medium": 0.4205,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.268,
+        "low": 0.5092,
+        "medium": 0.7358,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.0455,
+        "low": 0.3627,
+        "medium": 0.5187,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8422,
+      "abandoned_sessions_reached": 0.9649,
+      "converted_sessions_reached": 0.6303,
+      "youden_j": 0.3346,
+      "reached_sessions_abandon_rate": 0.7256,
+      "interventions_per_session": 1.4044
+    },
+    {
+      "thresholds": {
+        "low": 0.5,
+        "medium": 0.65,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.1463,
+        "low": 0.3798,
+        "medium": 0.4205,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.3302,
+        "low": 0.5138,
+        "medium": 0.7358,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.081,
+        "low": 0.3272,
+        "medium": 0.5187,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8333,
+      "abandoned_sessions_reached": 0.9614,
+      "converted_sessions_reached": 0.6121,
+      "youden_j": 0.3493,
+      "reached_sessions_abandon_rate": 0.7307,
+      "interventions_per_session": 1.3778
+    },
+    {
+      "thresholds": {
+        "low": 0.55,
+        "medium": 0.65,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.2377,
+        "low": 0.2885,
+        "medium": 0.4205,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4074,
+        "low": 0.5084,
+        "medium": 0.7358,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.1623,
+        "low": 0.2459,
+        "medium": 0.5187,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8311,
+      "abandoned_sessions_reached": 0.9614,
+      "converted_sessions_reached": 0.6061,
+      "youden_j": 0.3553,
+      "reached_sessions_abandon_rate": 0.7326,
+      "interventions_per_session": 1.3556
+    },
+    {
+      "thresholds": {
+        "low": 0.6,
+        "medium": 0.65,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.3746,
+        "low": 0.1516,
+        "medium": 0.4205,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4314,
+        "low": 0.5404,
+        "medium": 0.7358,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.2709,
+        "low": 0.1373,
+        "medium": 0.5187,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8289,
+      "abandoned_sessions_reached": 0.9579,
+      "converted_sessions_reached": 0.6061,
+      "youden_j": 0.3518,
+      "reached_sessions_abandon_rate": 0.7319,
+      "interventions_per_session": 1.3244
+    },
+    {
+      "thresholds": {
+        "low": 0.65,
+        "medium": 0.65,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.5261,
+        "low": 0.0,
+        "medium": 0.4205,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4628,
+        "low": null,
+        "medium": 0.7358,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.4082,
+        "low": 0.0,
+        "medium": 0.5187,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8111,
+      "abandoned_sessions_reached": 0.9474,
+      "converted_sessions_reached": 0.5758,
+      "youden_j": 0.3716,
+      "reached_sessions_abandon_rate": 0.7397,
+      "interventions_per_session": 1.2511
+    },
+    {
+      "thresholds": {
+        "low": 0.4,
+        "medium": 0.7,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.0613,
+        "low": 0.5629,
+        "medium": 0.3225,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.1366,
+        "low": 0.5323,
+        "medium": 0.7593,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.014,
+        "low": 0.5023,
+        "medium": 0.4105,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8222,
+      "abandoned_sessions_reached": 0.9579,
+      "converted_sessions_reached": 0.5879,
+      "youden_j": 0.37,
+      "reached_sessions_abandon_rate": 0.7378,
+      "interventions_per_session": 1.38
+    },
+    {
+      "thresholds": {
+        "low": 0.45,
+        "medium": 0.7,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.1013,
+        "low": 0.5228,
+        "medium": 0.3225,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.268,
+        "low": 0.5372,
+        "medium": 0.7593,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.0455,
+        "low": 0.4708,
+        "medium": 0.4105,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.82,
+      "abandoned_sessions_reached": 0.9544,
+      "converted_sessions_reached": 0.5879,
+      "youden_j": 0.3665,
+      "reached_sessions_abandon_rate": 0.7371,
+      "interventions_per_session": 1.3733
+    },
+    {
+      "thresholds": {
+        "low": 0.5,
+        "medium": 0.7,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.1463,
+        "low": 0.4778,
+        "medium": 0.3225,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.3302,
+        "low": 0.5435,
+        "medium": 0.7593,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.081,
+        "low": 0.4354,
+        "medium": 0.4105,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8111,
+      "abandoned_sessions_reached": 0.9509,
+      "converted_sessions_reached": 0.5697,
+      "youden_j": 0.3812,
+      "reached_sessions_abandon_rate": 0.7425,
+      "interventions_per_session": 1.3378
+    },
+    {
+      "thresholds": {
+        "low": 0.55,
+        "medium": 0.7,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.2377,
+        "low": 0.3865,
+        "medium": 0.3225,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4074,
+        "low": 0.5464,
+        "medium": 0.7593,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.1623,
+        "low": 0.354,
+        "medium": 0.4105,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.8022,
+      "abandoned_sessions_reached": 0.9439,
+      "converted_sessions_reached": 0.5576,
+      "youden_j": 0.3863,
+      "reached_sessions_abandon_rate": 0.7452,
+      "interventions_per_session": 1.3089
+    },
+    {
+      "thresholds": {
+        "low": 0.6,
+        "medium": 0.7,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.3746,
+        "low": 0.2496,
+        "medium": 0.3225,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4314,
+        "low": 0.5867,
+        "medium": 0.7593,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.2709,
+        "low": 0.2455,
+        "medium": 0.4105,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7956,
+      "abandoned_sessions_reached": 0.9368,
+      "converted_sessions_reached": 0.5515,
+      "youden_j": 0.3853,
+      "reached_sessions_abandon_rate": 0.7458,
+      "interventions_per_session": 1.2644
+    },
+    {
+      "thresholds": {
+        "low": 0.65,
+        "medium": 0.7,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.5261,
+        "low": 0.098,
+        "medium": 0.3225,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4628,
+        "low": 0.6583,
+        "medium": 0.7593,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.4082,
+        "low": 0.1082,
+        "medium": 0.4105,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7689,
+      "abandoned_sessions_reached": 0.9228,
+      "converted_sessions_reached": 0.503,
+      "youden_j": 0.4198,
+      "reached_sessions_abandon_rate": 0.7601,
+      "interventions_per_session": 1.18
+    },
+    {
+      "thresholds": {
+        "low": 0.7,
+        "medium": 0.7,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.6242,
+        "low": 0.0,
+        "medium": 0.3225,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4935,
+        "low": null,
+        "medium": 0.7593,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.5164,
+        "low": 0.0,
+        "medium": 0.4105,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7533,
+      "abandoned_sessions_reached": 0.9053,
+      "converted_sessions_reached": 0.4909,
+      "youden_j": 0.4144,
+      "reached_sessions_abandon_rate": 0.7611,
+      "interventions_per_session": 1.1044
+    },
+    {
+      "thresholds": {
+        "low": 0.4,
+        "medium": 0.75,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.0613,
+        "low": 0.752,
+        "medium": 0.1333,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.1366,
+        "low": 0.5889,
+        "medium": 0.7625,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.014,
+        "low": 0.7424,
+        "medium": 0.1704,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7911,
+      "abandoned_sessions_reached": 0.9193,
+      "converted_sessions_reached": 0.5697,
+      "youden_j": 0.3496,
+      "reached_sessions_abandon_rate": 0.736,
+      "interventions_per_session": 1.32
+    },
+    {
+      "thresholds": {
+        "low": 0.45,
+        "medium": 0.75,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.1013,
+        "low": 0.712,
+        "medium": 0.1333,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.268,
+        "low": 0.5956,
+        "medium": 0.7625,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.0455,
+        "low": 0.7109,
+        "medium": 0.1704,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7889,
+      "abandoned_sessions_reached": 0.9158,
+      "converted_sessions_reached": 0.5697,
+      "youden_j": 0.3461,
+      "reached_sessions_abandon_rate": 0.7352,
+      "interventions_per_session": 1.3111
+    },
+    {
+      "thresholds": {
+        "low": 0.5,
+        "medium": 0.75,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.1463,
+        "low": 0.667,
+        "medium": 0.1333,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.3302,
+        "low": 0.6041,
+        "medium": 0.7625,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.081,
+        "low": 0.6755,
+        "medium": 0.1704,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7778,
+      "abandoned_sessions_reached": 0.9088,
+      "converted_sessions_reached": 0.5515,
+      "youden_j": 0.3573,
+      "reached_sessions_abandon_rate": 0.74,
+      "interventions_per_session": 1.2756
+    },
+    {
+      "thresholds": {
+        "low": 0.55,
+        "medium": 0.75,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.2377,
+        "low": 0.5756,
+        "medium": 0.1333,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4074,
+        "low": 0.6156,
+        "medium": 0.7625,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.1623,
+        "low": 0.5941,
+        "medium": 0.1704,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7689,
+      "abandoned_sessions_reached": 0.9018,
+      "converted_sessions_reached": 0.5394,
+      "youden_j": 0.3624,
+      "reached_sessions_abandon_rate": 0.7428,
+      "interventions_per_session": 1.2444
+    },
+    {
+      "thresholds": {
+        "low": 0.6,
+        "medium": 0.75,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.3746,
+        "low": 0.4388,
+        "medium": 0.1333,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4314,
+        "low": 0.6601,
+        "medium": 0.7625,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.2709,
+        "low": 0.4856,
+        "medium": 0.1704,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.76,
+      "abandoned_sessions_reached": 0.8912,
+      "converted_sessions_reached": 0.5333,
+      "youden_j": 0.3579,
+      "reached_sessions_abandon_rate": 0.7427,
+      "interventions_per_session": 1.1933
+    },
+    {
+      "thresholds": {
+        "low": 0.65,
+        "medium": 0.75,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.5261,
+        "low": 0.2872,
+        "medium": 0.1333,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4628,
+        "low": 0.7234,
+        "medium": 0.7625,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.4082,
+        "low": 0.3483,
+        "medium": 0.1704,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7244,
+      "abandoned_sessions_reached": 0.8702,
+      "converted_sessions_reached": 0.4727,
+      "youden_j": 0.3974,
+      "reached_sessions_abandon_rate": 0.7607,
+      "interventions_per_session": 1.0867
+    },
+    {
+      "thresholds": {
+        "low": 0.7,
+        "medium": 0.75,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.6242,
+        "low": 0.1892,
+        "medium": 0.1333,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4935,
+        "low": 0.7571,
+        "medium": 0.7625,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.5164,
+        "low": 0.2401,
+        "medium": 0.1704,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.6756,
+      "abandoned_sessions_reached": 0.8246,
+      "converted_sessions_reached": 0.4182,
+      "youden_j": 0.4064,
+      "reached_sessions_abandon_rate": 0.773,
+      "interventions_per_session": 0.9356
+    },
+    {
+      "thresholds": {
+        "low": 0.75,
+        "medium": 0.75,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.8133,
+        "low": 0.0,
+        "medium": 0.1333,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.5548,
+        "low": null,
+        "medium": 0.7625,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.7565,
+        "low": 0.0,
+        "medium": 0.1704,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.64,
+      "abandoned_sessions_reached": 0.786,
+      "converted_sessions_reached": 0.3879,
+      "youden_j": 0.3981,
+      "reached_sessions_abandon_rate": 0.7778,
+      "interventions_per_session": 0.7933
+    },
+    {
+      "thresholds": {
+        "low": 0.4,
+        "medium": 0.8,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.0613,
+        "low": 0.8853,
+        "medium": 0.0,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.1366,
+        "low": 0.615,
+        "medium": null,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.014,
+        "low": 0.9129,
+        "medium": 0.0,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7178,
+      "abandoned_sessions_reached": 0.8105,
+      "converted_sessions_reached": 0.5576,
+      "youden_j": 0.253,
+      "reached_sessions_abandon_rate": 0.7152,
+      "interventions_per_session": 1.1822
+    },
+    {
+      "thresholds": {
+        "low": 0.45,
+        "medium": 0.8,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.1013,
+        "low": 0.8453,
+        "medium": 0.0,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.268,
+        "low": 0.6219,
+        "medium": null,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.0455,
+        "low": 0.8814,
+        "medium": 0.0,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.7089,
+      "abandoned_sessions_reached": 0.8035,
+      "converted_sessions_reached": 0.5455,
+      "youden_j": 0.2581,
+      "reached_sessions_abandon_rate": 0.7179,
+      "interventions_per_session": 1.1622
+    },
+    {
+      "thresholds": {
+        "low": 0.5,
+        "medium": 0.8,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.1463,
+        "low": 0.8003,
+        "medium": 0.0,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.3302,
+        "low": 0.6304,
+        "medium": null,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.081,
+        "low": 0.8459,
+        "medium": 0.0,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.6933,
+      "abandoned_sessions_reached": 0.7895,
+      "converted_sessions_reached": 0.5273,
+      "youden_j": 0.2622,
+      "reached_sessions_abandon_rate": 0.7212,
+      "interventions_per_session": 1.1222
+    },
+    {
+      "thresholds": {
+        "low": 0.55,
+        "medium": 0.8,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.2377,
+        "low": 0.709,
+        "medium": 0.0,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4074,
+        "low": 0.6432,
+        "medium": null,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.1623,
+        "low": 0.7646,
+        "medium": 0.0,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.6711,
+      "abandoned_sessions_reached": 0.7719,
+      "converted_sessions_reached": 0.497,
+      "youden_j": 0.275,
+      "reached_sessions_abandon_rate": 0.7285,
+      "interventions_per_session": 1.0667
+    },
+    {
+      "thresholds": {
+        "low": 0.6,
+        "medium": 0.8,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.3746,
+        "low": 0.5721,
+        "medium": 0.0,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4314,
+        "low": 0.684,
+        "medium": null,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.2709,
+        "low": 0.656,
+        "medium": 0.0,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.64,
+      "abandoned_sessions_reached": 0.7474,
+      "converted_sessions_reached": 0.4545,
+      "youden_j": 0.2928,
+      "reached_sessions_abandon_rate": 0.7396,
+      "interventions_per_session": 1.0022
+    },
+    {
+      "thresholds": {
+        "low": 0.65,
+        "medium": 0.8,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.5261,
+        "low": 0.4205,
+        "medium": 0.0,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4628,
+        "low": 0.7358,
+        "medium": null,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.4082,
+        "low": 0.5187,
+        "medium": 0.0,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.5889,
+      "abandoned_sessions_reached": 0.7123,
+      "converted_sessions_reached": 0.3758,
+      "youden_j": 0.3365,
+      "reached_sessions_abandon_rate": 0.766,
+      "interventions_per_session": 0.8711
+    },
+    {
+      "thresholds": {
+        "low": 0.7,
+        "medium": 0.8,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.6242,
+        "low": 0.3225,
+        "medium": 0.0,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.4935,
+        "low": 0.7593,
+        "medium": null,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.5164,
+        "low": 0.4105,
+        "medium": 0.0,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.4933,
+      "abandoned_sessions_reached": 0.6211,
+      "converted_sessions_reached": 0.2727,
+      "youden_j": 0.3483,
+      "reached_sessions_abandon_rate": 0.7973,
+      "interventions_per_session": 0.6356
+    },
+    {
+      "thresholds": {
+        "low": 0.75,
+        "medium": 0.8,
+        "high": 0.8
+      },
+      "band_share": {
+        "none": 0.8133,
+        "low": 0.1333,
+        "medium": 0.0,
+        "high": 0.0534
+      },
+      "band_abandon_rate": {
+        "none": 0.5548,
+        "low": 0.7625,
+        "medium": null,
+        "high": 0.8169
+      },
+      "band_recall": {
+        "none": 0.7565,
+        "low": 0.1704,
+        "medium": 0.0,
+        "high": 0.0731
+      },
+      "sessions_reached": 0.4022,
+      "abandoned_sessions_reached": 0.5088,
+      "converted_sessions_reached": 0.2182,
+      "youden_j": 0.2906,
+      "reached_sessions_abandon_rate": 0.8011,
+      "interventions_per_session": 0.4533
+    },
+    {
+      "thresholds": {
+        "low": 0.4,
+        "medium": 0.85,
+        "high": 0.85
+      },
+      "band_share": {
+        "none": 0.0613,
+        "low": 0.9237,
+        "medium": 0.0,
+        "high": 0.015
+      },
+      "band_abandon_rate": {
+        "none": 0.1366,
+        "low": 0.6218,
+        "medium": null,
+        "high": 0.9143
+      },
+      "band_recall": {
+        "none": 0.014,
+        "low": 0.9629,
+        "medium": 0.0,
+        "high": 0.023
+      },
+      "sessions_reached": 0.6511,
+      "abandoned_sessions_reached": 0.7123,
+      "converted_sessions_reached": 0.5455,
+      "youden_j": 0.1668,
+      "reached_sessions_abandon_rate": 0.6928,
+      "interventions_per_session": 1.0911
+    },
+    {
+      "thresholds": {
+        "low": 0.45,
+        "medium": 0.85,
+        "high": 0.85
+      },
+      "band_share": {
+        "none": 0.1013,
+        "low": 0.8836,
+        "medium": 0.0,
+        "high": 0.015
+      },
+      "band_abandon_rate": {
+        "none": 0.268,
+        "low": 0.6287,
+        "medium": null,
+        "high": 0.9143
+      },
+      "band_recall": {
+        "none": 0.0455,
+        "low": 0.9314,
+        "medium": 0.0,
+        "high": 0.023
+      },
+      "sessions_reached": 0.6422,
+      "abandoned_sessions_reached": 0.7053,
+      "converted_sessions_reached": 0.5333,
+      "youden_j": 0.1719,
+      "reached_sessions_abandon_rate": 0.6955,
+      "interventions_per_session": 1.0711
+    },
+    {
+      "thresholds": {
+        "low": 0.5,
+        "medium": 0.85,
+        "high": 0.85
+      },
+      "band_share": {
+        "none": 0.1463,
+        "low": 0.8386,
+        "medium": 0.0,
+        "high": 0.015
+      },
+      "band_abandon_rate": {
+        "none": 0.3302,
+        "low": 0.6372,
+        "medium": null,
+        "high": 0.9143
+      },
+      "band_recall": {
+        "none": 0.081,
+        "low": 0.896,
+        "medium": 0.0,
+        "high": 0.023
+      },
+      "sessions_reached": 0.62,
+      "abandoned_sessions_reached": 0.6912,
+      "converted_sessions_reached": 0.497,
+      "youden_j": 0.1943,
+      "reached_sessions_abandon_rate": 0.7061,
+      "interventions_per_session": 1.02
+    },
+    {
+      "thresholds": {
+        "low": 0.55,
+        "medium": 0.85,
+        "high": 0.85
+      },
+      "band_share": {
+        "none": 0.2377,
+        "low": 0.7473,
+        "medium": 0.0,
+        "high": 0.015
+      },
+      "band_abandon_rate": {
+        "none": 0.4074,
+        "low": 0.6502,
+        "medium": null,
+        "high": 0.9143
+      },
+      "band_recall": {
+        "none": 0.1623,
+        "low": 0.8146,
+        "medium": 0.0,
+        "high": 0.023
+      },
+      "sessions_reached": 0.5911,
+      "abandoned_sessions_reached": 0.6667,
+      "converted_sessions_reached": 0.4606,
+      "youden_j": 0.2061,
+      "reached_sessions_abandon_rate": 0.7143,
+      "interventions_per_session": 0.9622
+    },
+    {
+      "thresholds": {
+        "low": 0.6,
+        "medium": 0.85,
+        "high": 0.85
+      },
+      "band_share": {
+        "none": 0.3746,
+        "low": 0.6104,
+        "medium": 0.0,
+        "high": 0.015
+      },
+      "band_abandon_rate": {
+        "none": 0.4314,
+        "low": 0.6899,
+        "medium": null,
+        "high": 0.9143
+      },
+      "band_recall": {
+        "none": 0.2709,
+        "low": 0.7061,
+        "medium": 0.0,
+        "high": 0.023
+      },
+      "sessions_reached": 0.5511,
+      "abandoned_sessions_reached": 0.6386,
+      "converted_sessions_reached": 0.4,
+      "youden_j": 0.2386,
+      "reached_sessions_abandon_rate": 0.7339,
+      "interventions_per_session": 0.8867
+    },
+    {
+      "thresholds": {
+        "low": 0.65,
+        "medium": 0.85,
+        "high": 0.85
+      },
+      "band_share": {
+        "none": 0.5261,
+        "low": 0.4588,
+        "medium": 0.0,
+        "high": 0.015
+      },
+      "band_abandon_rate": {
+        "none": 0.4628,
+        "low": 0.7394,
+        "medium": null,
+        "high": 0.9143
+      },
+      "band_recall": {
+        "none": 0.4082,
+        "low": 0.5688,
+        "medium": 0.0,
+        "high": 0.023
+      },
+      "sessions_reached": 0.4911,
+      "abandoned_sessions_reached": 0.593,
+      "converted_sessions_reached": 0.3152,
+      "youden_j": 0.2778,
+      "reached_sessions_abandon_rate": 0.7647,
+      "interventions_per_session": 0.7467
+    },
+    {
+      "thresholds": {
+        "low": 0.7,
+        "medium": 0.85,
+        "high": 0.85
+      },
+      "band_share": {
+        "none": 0.6242,
+        "low": 0.3608,
+        "medium": 0.0,
+        "high": 0.015
+      },
+      "band_abandon_rate": {
+        "none": 0.4935,
+        "low": 0.7614,
+        "medium": null,
+        "high": 0.9143
+      },
+      "band_recall": {
+        "none": 0.5164,
+        "low": 0.4606,
+        "medium": 0.0,
+        "high": 0.023
+      },
+      "sessions_reached": 0.3844,
+      "abandoned_sessions_reached": 0.4982,
+      "converted_sessions_reached": 0.1879,
+      "youden_j": 0.3104,
+      "reached_sessions_abandon_rate": 0.8208,
+      "interventions_per_session": 0.4956
+    },
+    {
+      "thresholds": {
+        "low": 0.75,
+        "medium": 0.85,
+        "high": 0.85
+      },
+      "band_share": {
+        "none": 0.8133,
+        "low": 0.1717,
+        "medium": 0.0,
+        "high": 0.015
+      },
+      "band_abandon_rate": {
+        "none": 0.5548,
+        "low": 0.7661,
+        "medium": null,
+        "high": 0.9143
+      },
+      "band_recall": {
+        "none": 0.7565,
+        "low": 0.2205,
+        "medium": 0.0,
+        "high": 0.023
+      },
+      "sessions_reached": 0.2533,
+      "abandoned_sessions_reached": 0.3404,
+      "converted_sessions_reached": 0.103,
+      "youden_j": 0.2373,
+      "reached_sessions_abandon_rate": 0.8509,
+      "interventions_per_session": 0.28
+    }
+  ],
+  "personas": [
+    {
+      "persona": "cart_abandoner",
+      "sessions": 66,
+      "rows": 1192,
+      "abandon_rate": 0.7273,
+      "roc_auc": 0.5407,
+      "pr_auc": 0.7004,
+      "mean_score": 0.7173,
+      "reached_current": 1.0,
+      "reached_proposed": 1.0
+    },
+    {
+      "persona": "checkout_hesitator",
+      "sessions": 73,
+      "rows": 1355,
+      "abandon_rate": 0.6164,
+      "roc_auc": 0.4995,
+      "pr_auc": 0.6483,
+      "mean_score": 0.6939,
+      "reached_current": 1.0,
+      "reached_proposed": 1.0
+    },
+    {
+      "persona": "comparer",
+      "sessions": 87,
+      "rows": 3482,
+      "abandon_rate": 0.5057,
+      "roc_auc": 0.5489,
+      "pr_auc": 0.5385,
+      "mean_score": 0.5963,
+      "reached_current": 1.0,
+      "reached_proposed": 0.7356
+    },
+    {
+      "persona": "focused_buyer",
+      "sessions": 84,
+      "rows": 1133,
+      "abandon_rate": 0.1548,
+      "roc_auc": 0.6038,
+      "pr_auc": 0.357,
+      "mean_score": 0.3973,
+      "reached_current": 0.3333,
+      "reached_proposed": 0.1786
+    },
+    {
+      "persona": "window_shopper",
+      "sessions": 140,
+      "rows": 2068,
+      "abandon_rate": 0.9357,
+      "roc_auc": 0.5162,
+      "pr_auc": 0.9222,
+      "mean_score": 0.6946,
+      "reached_current": 0.9429,
+      "reached_proposed": 0.9357
+    }
+  ]
+}
