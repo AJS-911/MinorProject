@@ -22,13 +22,26 @@ func loadONNX(libraryPath, modelPath string, metadata Metadata) (*onnxModel, err
 		}
 	}
 
-	session, err := ort.NewDynamicAdvancedSession(modelPath,
-		[]string{metadata.InputName}, []string{metadata.OutputName}, nil)
+	session, err := newSession(modelPath, metadata)
 	if err != nil {
 		ort.DestroyEnvironment()
 		return nil, err
 	}
 	return &onnxModel{session: session}, nil
+}
+
+func newSession(modelPath string, metadata Metadata) (*ort.DynamicAdvancedSession, error) {
+	options, err := ort.NewSessionOptions()
+	if err != nil {
+		return nil, err
+	}
+	defer options.Destroy()
+
+	if err := options.SetIntraOpNumThreads(1); err != nil {
+		return nil, err
+	}
+	return ort.NewDynamicAdvancedSession(modelPath,
+		[]string{metadata.InputName}, []string{metadata.OutputName}, options)
 }
 
 func (m *onnxModel) score(vector []float32) (float64, error) {
