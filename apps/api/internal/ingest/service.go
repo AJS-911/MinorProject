@@ -118,7 +118,9 @@ func (s *Service) ProcessBatch(ctx context.Context, sessionID string, batch even
 
 	if trigger, found := lastModelEvent(newEvents); found && state.Status == sessions.StatusActive {
 		prediction := s.predictRisk(state, trigger, now)
-		result.Intervention = s.decideIntervention(state, prediction, now)
+		if !pageIsClosing(newEvents) {
+			result.Intervention = s.decideIntervention(state, prediction, now)
+		}
 	}
 
 	if err := s.store.Save(ctx, state); err != nil {
@@ -163,6 +165,12 @@ func lastModelEvent(batch []events.Event) (events.Event, bool) {
 		}
 	}
 	return events.Event{}, false
+}
+
+func pageIsClosing(batch []events.Event) bool {
+	return slices.ContainsFunc(batch, func(event events.Event) bool {
+		return event.EventType == events.SessionEnd
+	})
 }
 
 func (s *Service) loadState(ctx context.Context, sessionID string) (*sessions.State, error) {

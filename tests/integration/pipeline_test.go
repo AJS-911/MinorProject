@@ -27,6 +27,25 @@ func TestModelEventsCreatePredictions(t *testing.T) {
 	})
 }
 
+func TestNoInterventionWhenThePageCloses(t *testing.T) {
+	session := createSession(t)
+	batch := append(shoppingSequence(session), newEvent(session, "SESSION_END", nil))
+	status, result := sendEvents(t, session, batch...)
+	if status != http.StatusOK {
+		t.Fatalf("status %d, result %v", status, result)
+	}
+	if result["intervention"] != nil {
+		t.Fatalf("a closing page got an intervention: %v", result["intervention"])
+	}
+
+	waitFor(t, 5*time.Second, "a stored prediction", func() bool {
+		return countRows(t, "SELECT count(*) FROM predictions WHERE session_id = $1", session.ID) > 0
+	})
+	if count := countRows(t, "SELECT count(*) FROM interventions WHERE session_id = $1", session.ID); count != 0 {
+		t.Fatalf("expected no stored intervention, found %d", count)
+	}
+}
+
 func TestInterventionOutcomeIsStored(t *testing.T) {
 	session := createSession(t)
 	status, result := sendEvents(t, session, shoppingSequence(session)...)
