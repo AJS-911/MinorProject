@@ -11,8 +11,8 @@ type InterventionPopupProps = {
 };
 
 const cardStyles = {
-  low: "fixed bottom-4 right-4 z-30 w-80",
-  medium: "fixed bottom-4 right-4 z-30 w-96 ring-4 ring-indigo-100",
+  low: "fixed bottom-4 right-4 z-30 w-80 max-w-[calc(100vw-2rem)]",
+  medium: "fixed bottom-4 right-4 z-30 w-96 max-w-[calc(100vw-2rem)] ring-4 ring-indigo-100",
   high: "w-full max-w-md",
 };
 

@@ -10,12 +10,15 @@ export default function CartItemRow({ item }: { item: CartItem }) {
   const { updateQuantity, removeItem } = useCart();
 
   return (
-    <li className="flex items-center gap-4 py-4">
-      <ProductImage category={item.category} name={item.name} className="h-20 w-20 shrink-0" />
-      <div className="flex-1">
-        <Link href={`/product/${item.product_id}`} className="font-medium hover:text-indigo-600">
-          {item.name}
-        </Link>
+    <li className="flex gap-4 py-4">
+      <ProductImage category={item.category} name={item.name} className="h-16 w-16 shrink-0 sm:h-20 sm:w-20" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <Link href={`/product/${item.product_id}`} className="font-medium hover:text-indigo-600">
+            {item.name}
+          </Link>
+          <p className="font-semibold">{formatPrice(item.price * item.quantity)}</p>
+        </div>
         <p className="text-sm text-gray-500">{formatPrice(item.price)} each</p>
         <div className="mt-2 flex items-center gap-2">
           <button
@@ -40,7 +43,6 @@ export default function CartItemRow({ item }: { item: CartItem }) {
           </button>
         </div>
       </div>
-      <p className="font-semibold">{formatPrice(item.price * item.quantity)}</p>
     </li>
   );
 }
