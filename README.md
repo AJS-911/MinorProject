@@ -723,8 +723,11 @@ the load test raise both rate limits. Put `ADMIN_USERNAME`/`ADMIN_PASSWORD` in t
 ## 19. Limitations
 
 - Render's free plan sleeps when idle, so the first request after a pause is slow.
-- Core NATS has no disk persistence: if the API process crashes before the worker saves a message, that message is lost
-  (JetStream would fix this).
+- Core NATS has no disk persistence. While the API knows that NATS is reconnecting it buffers messages and delivers them
+  later, but a message published in the short moment before it notices a dead connection, or still in memory when the
+  API process stops, is lost (JetStream would fix this).
+- A visit that is closed before the API has created its session (for example during a Render cold start) is not
+  recorded, because events can only be sent with a session token.
 - Behind Render's proxy the per-IP rate limit is best effort; the per-session limit cannot be bypassed.
 - The model is only as good as the synthetic data (ROC-AUC ≈ 0.74) and has never seen real shoppers.
 - The treated-vs-holdout comparison is a simple indication, not a causal proof, and the holdout sample is small.
