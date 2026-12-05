@@ -11,16 +11,20 @@ import (
 
 	"mira-stream/api/internal/messaging"
 	"mira-stream/api/internal/metrics"
+	"mira-stream/api/internal/sites"
 )
 
 var retryDelays = []time.Duration{200 * time.Millisecond, 800 * time.Millisecond}
 
+type Notifier func(ctx context.Context, siteID, event string, data any)
+
 type persistenceWorker struct {
-	db *pgxpool.Pool
+	db     *pgxpool.Pool
+	notify Notifier
 }
 
-func Start(conn *nats.Conn, db *pgxpool.Pool) error {
-	w := &persistenceWorker{db: db}
+func Start(conn *nats.Conn, db *pgxpool.Pool, notify Notifier) error {
+	w := &persistenceWorker{db: db, notify: notify}
 	handlers := map[string]nats.MsgHandler{
 		messaging.SubjectRawEvents:     w.handleRawEvents,
 		messaging.SubjectSessions:      w.handleSessionSnapshot,
@@ -97,16 +101,34 @@ func (w *persistenceWorker) handleIntervention(msg *nats.Msg) {
 		}
 		return w.updateInterventionOutcome(ctx, message)
 	})
+	if message.Kind == messaging.InterventionCreated && !message.Holdout {
+		w.notify(context.Background(), message.SiteID, sites.WebhookInterventionDecided, map[string]any{
+			"intervention_id": message.InterventionID,
+			"session_id":      message.SessionID,
+			"type":            message.Type,
+			"priority":        message.Priority,
+			"reason":          message.Reason,
+			"risk_score":      message.RiskScore,
+			"channel":         message.Channel,
+			"cart_value":      message.CartValue,
+			"decided_at":      message.At,
+		})
+	}
 }
 
 func (w *persistenceWorker) insertIntervention(ctx context.Context, message messaging.Intervention) error {
+	eligible := message.Eligible
+	if eligible == nil {
+		eligible = []string{}
+	}
 	_, err := w.db.Exec(ctx, `
 		INSERT INTO interventions (intervention_id, session_id, created_at, type, priority, reason,
-			risk_score, model_version, holdout)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			risk_score, model_version, holdout, trigger_event, eligible, propensity, selection, segment, channel)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		ON CONFLICT (intervention_id) DO NOTHING`,
 		message.InterventionID, message.SessionID, message.At, message.Type, message.Priority,
-		message.Reason, message.RiskScore, message.ModelVersion, message.Holdout)
+		message.Reason, message.RiskScore, message.ModelVersion, message.Holdout, message.TriggerEvent,
+		eligible, message.Propensity, message.Selection, message.Segment, message.Channel)
 	return err
 }
 

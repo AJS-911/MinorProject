@@ -42,5 +42,5 @@ INSERT INTO products (product_id, name, category, price, description, rating, st
 ('138', 'Cycling Helmet', 'sports', 1499, 'Ventilated cycling helmet with an adjustable fit system.', 4.2, 15),
 ('139', 'Skipping Rope', 'sports', 249, 'Speed skipping rope with ball bearings and foam handles.', 4.0, 50),
 ('140', 'Resistance Bands Set', 'sports', 649, 'Set of five resistance bands with different strength levels.', 4.3, 35)
-ON CONFLICT (product_id) DO NOTHING;
+ON CONFLICT (site_id, product_id) DO UPDATE SET stock = GREATEST(products.stock, EXCLUDED.stock);
 `

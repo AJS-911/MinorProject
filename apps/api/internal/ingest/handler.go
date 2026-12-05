@@ -25,18 +25,24 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) CreateSession(c *gin.Context) {
 	var request struct {
 		AnonymousUserID string `json:"anonymous_user_id"`
+		SiteKey         string `json:"site_key"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil || !ids.IsAnonymousID(request.AnonymousUserID) {
 		respond.Error(c, http.StatusBadRequest, "anonymous_user_id is missing or invalid")
 		return
 	}
 
-	info, err := h.service.CreateSession(c.Request.Context(), request.AnonymousUserID)
-	if err != nil {
+	info, err := h.service.CreateSession(c.Request.Context(), request.AnonymousUserID, request.SiteKey, c.GetHeader("Origin"))
+	switch {
+	case errors.Is(err, ErrUnknownSite):
+		respond.Error(c, http.StatusBadRequest, "site_key is not valid")
+	case errors.Is(err, ErrOriginNotAllowed):
+		respond.Error(c, http.StatusForbidden, "this website is not allowed to use this site key")
+	case err != nil:
 		respond.InternalError(c, err)
-		return
+	default:
+		c.JSON(http.StatusCreated, info)
 	}
-	c.JSON(http.StatusCreated, info)
 }
 
 func (h *Handler) ReceiveEvents(c *gin.Context) {

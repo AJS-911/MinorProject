@@ -44,6 +44,7 @@ func Extract(state *sessions.State) map[string]float64 {
 		"checkout_duration_sec":        secondsSince(now, state.CheckoutStartedAt, 0),
 		"checkout_exits":               float64(state.CheckoutExits),
 		"idle_count":                   float64(state.IdleCount),
+		"exit_intents":                 float64(state.ExitIntents),
 		"time_since_last_activity_sec": secondsSince(now, state.LastActivityAt, 0),
 		"time_since_product_view_sec":  secondsSince(now, state.LastProductViewAt, -1),
 		"time_since_cart_change_sec":   secondsSince(now, state.LastCartChangeAt, -1),

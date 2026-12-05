@@ -14,7 +14,15 @@ var (
 )
 
 func New(prefix string) string {
-	randomBytes := make([]byte, 12)
+	return random(prefix, 12)
+}
+
+func NewSecret(prefix string) string {
+	return random(prefix, 32)
+}
+
+func random(prefix string, size int) string {
+	randomBytes := make([]byte, size)
 	rand.Read(randomBytes)
 	return prefix + hex.EncodeToString(randomBytes)
 }

@@ -40,6 +40,8 @@ type Config struct {
 	MinEventsForIntervention   int
 	HoldoutPercent             int
 	MetricsPort                string
+	DemoWebhookURL             string
+	DemoWebhookSecret          string
 }
 
 func Load() (Config, error) {
@@ -76,6 +78,8 @@ func Load() (Config, error) {
 		MinEventsForIntervention:   getInt("MIN_EVENTS_FOR_INTERVENTION", 5, &problems),
 		HoldoutPercent:             getInt("HOLDOUT_PERCENT", 10, &problems),
 		MetricsPort:                getEnv("METRICS_PORT", "9091"),
+		DemoWebhookURL:             getEnv("DEMO_WEBHOOK_URL", ""),
+		DemoWebhookSecret:          getEnv("DEMO_WEBHOOK_SECRET", ""),
 	}
 
 	if cfg.RiskLowThreshold > cfg.RiskMediumThreshold || cfg.RiskMediumThreshold > cfg.RiskHighThreshold {
@@ -83,6 +87,12 @@ func Load() (Config, error) {
 	}
 	if cfg.HoldoutPercent > 50 {
 		problems = append(problems, "HOLDOUT_PERCENT must be between 0 and 50")
+	}
+	if (cfg.DemoWebhookURL == "") != (cfg.DemoWebhookSecret == "") {
+		problems = append(problems, "DEMO_WEBHOOK_URL and DEMO_WEBHOOK_SECRET must be set together")
+	}
+	if cfg.DemoWebhookSecret != "" && len(cfg.DemoWebhookSecret) < 32 {
+		problems = append(problems, "DEMO_WEBHOOK_SECRET must be at least 32 characters")
 	}
 
 	requireValue(&problems, "DATABASE_URL", cfg.DatabaseURL)

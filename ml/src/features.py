@@ -33,6 +33,7 @@ class SessionState:
         self.click_count = 0
         self.search_count = 0
         self.idle_count = 0
+        self.exit_intents = 0
         self.cart_items = 0
         self.cart_value = 0
         self.cart_additions = 0
@@ -87,6 +88,8 @@ class SessionState:
             self.set_cart_totals(event)
         elif event_type == "IDLE":
             self.idle_count += 1
+        elif event_type == "EXIT_INTENT":
+            self.exit_intents += 1
 
     def change_cart(self, event):
         self.set_cart_totals(event)
@@ -144,6 +147,7 @@ class SessionState:
             "checkout_duration_sec": seconds_between(now, self.checkout_started_at, 0.0),
             "checkout_exits": self.checkout_exits,
             "idle_count": self.idle_count,
+            "exit_intents": self.exit_intents,
             "time_since_last_activity_sec": seconds_between(now, self.last_activity_at, 0.0),
             "time_since_product_view_sec": seconds_between(now, self.last_product_view_at, -1.0),
             "time_since_cart_change_sec": seconds_between(now, self.last_cart_change_at, -1.0),

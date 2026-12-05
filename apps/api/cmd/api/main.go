@@ -18,12 +18,15 @@ import (
 	"mira-stream/api/internal/database"
 	"mira-stream/api/internal/inference"
 	"mira-stream/api/internal/ingest"
+	"mira-stream/api/internal/learning"
 	"mira-stream/api/internal/messaging"
 	"mira-stream/api/internal/metrics"
 	"mira-stream/api/internal/policy"
 	"mira-stream/api/internal/server"
 	"mira-stream/api/internal/sessions"
 	"mira-stream/api/internal/shop"
+	"mira-stream/api/internal/sites"
+	"mira-stream/api/internal/webhooks"
 	"mira-stream/api/internal/worker"
 )
 
@@ -67,9 +70,36 @@ func run() error {
 	}
 	defer nc.Drain()
 
-	if err := worker.Start(nc, db); err != nil {
+	siteRepo := sites.NewRepository(db)
+	err = siteRepo.EnsureDemo(ctx, sites.DemoSettings(shop.EMIMinCart), cfg.CORSAllowedOrigins, cfg.DemoWebhookURL, cfg.DemoWebhookSecret)
+	if err != nil {
+		return fmt.Errorf("prepare the demo site: %w", err)
+	}
+	siteRegistry := sites.NewRegistry(siteRepo)
+	if err := siteRegistry.Refresh(ctx); err != nil {
+		return fmt.Errorf("load sites: %w", err)
+	}
+	go siteRegistry.Run(ctx)
+
+	outbox := webhooks.NewOutbox(db, siteRegistry)
+	go outbox.Run(ctx)
+
+	if err := worker.Start(nc, db, outbox.Enqueue); err != nil {
 		return fmt.Errorf("start persistence worker: %w", err)
 	}
+
+	shopRepo := shop.NewRepository(db)
+	catalog := shop.NewCatalog(shopRepo)
+	if err := catalog.Refresh(ctx); err != nil {
+		return fmt.Errorf("load the product catalog: %w", err)
+	}
+	go catalog.Run(ctx)
+
+	learningStats := learning.NewStats(db)
+	if err := learningStats.Refresh(ctx); err != nil {
+		return fmt.Errorf("load intervention outcomes: %w", err)
+	}
+	go learningStats.Run(ctx)
 
 	predictor := inference.NewPredictor(cfg.OnnxRuntimeLibPath, cfg.ModelPath, cfg.ModelMetadataPath, cfg.InferenceTimeout)
 	defer predictor.Close()
@@ -80,12 +110,19 @@ func run() error {
 	tokens := auth.NewManager(cfg.JWTSecret)
 	sessionStore := sessions.NewStore(valkey, cfg.SessionTTL)
 	sessionRepo := sessions.NewRepository(db)
-	go sessions.RunSweeper(ctx, sessionRepo, sessionStore, cfg.SessionTTL, cfg.SessionEndGrace)
+	go sessions.Sweeper{
+		Repo:          sessionRepo,
+		Store:         sessionStore,
+		InactiveAfter: cfg.SessionTTL,
+		EndGrace:      cfg.SessionEndGrace,
+		Notify:        outbox.Enqueue,
+		Cleanup:       shopRepo.DeleteExpiredCarts,
+	}.Run(ctx)
 
-	storeSettings := shop.StoreSettings{
-		Currency:              "INR",
-		FreeShippingThreshold: cfg.FreeShippingThreshold,
-		ShippingFee:           cfg.ShippingFee,
+	storeSettings := shop.NewStoreSettings(cfg.FreeShippingThreshold, cfg.ShippingFee)
+	shopperOf := func(ctx context.Context, sessionID string) (shop.Shopper, error) {
+		row, err := sessionRepo.Find(ctx, sessionID)
+		return shop.Shopper{SiteID: row.SiteID, SessionID: sessionID, AnonymousUserID: row.AnonymousUserID}, err
 	}
 	ingestService := ingest.NewService(ingest.Dependencies{
 		Store:     sessionStore,
@@ -95,23 +132,29 @@ func run() error {
 		Tokens:    tokens,
 		Predictor: predictor,
 		Policy: policy.Config{
-			LowThreshold:          cfg.RiskLowThreshold,
-			MediumThreshold:       cfg.RiskMediumThreshold,
-			HighThreshold:         cfg.RiskHighThreshold,
-			Cooldown:              cfg.InterventionCooldown,
-			MaxPerSession:         cfg.MaxInterventionsPerSession,
-			MinEvents:             cfg.MinEventsForIntervention,
-			FreeShippingThreshold: cfg.FreeShippingThreshold,
+			LowThreshold:    cfg.RiskLowThreshold,
+			MediumThreshold: cfg.RiskMediumThreshold,
+			HighThreshold:   cfg.RiskHighThreshold,
+			Cooldown:        cfg.InterventionCooldown,
+			MaxPerSession:   cfg.MaxInterventionsPerSession,
+			MinEvents:       cfg.MinEventsForIntervention,
 		},
 		HoldoutPercent: cfg.HoldoutPercent,
+		Sites:          siteRegistry,
+		Catalog:        catalog,
+		Shop:           shopRepo,
+		StoreSettings:  storeSettings,
+		Learning:       learningStats,
 	})
 
-	router, err := server.NewRouter(cfg, valkey, tokens, server.Handlers{
+	adminQueries := admin.NewQueries(db)
+	router, err := server.NewRouter(cfg, valkey, tokens, siteRegistry, server.Handlers{
 		Health:    &server.HealthHandler{DB: db, Valkey: valkey, NATS: nc, Predictor: predictor},
-		Shop:      shop.NewHandler(shop.NewRepository(db), storeSettings),
+		Shop:      shop.NewHandler(shopRepo, storeSettings, shopperOf, outbox.Enqueue),
 		Ingest:    ingest.NewHandler(ingestService),
 		AdminAuth: admin.NewAuthHandler(tokens, cfg.AdminUsername, cfg.AdminPassword),
-		Admin: admin.NewHandler(sessionStore, admin.NewQueries(db), predictor, admin.Settings{
+		Sites:     admin.NewSiteAdmin(siteRepo, siteRegistry, outbox, shopRepo, catalog, adminQueries, !cfg.IsProduction()),
+		Admin: admin.NewHandler(sessionStore, adminQueries, predictor, admin.Settings{
 			SessionTTL: cfg.SessionTTL,
 			Policy: admin.PolicySettings{
 				RiskLowThreshold:           cfg.RiskLowThreshold,

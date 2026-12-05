@@ -12,11 +12,14 @@ const (
 	StatusConverted = "converted"
 
 	maxViewedProducts = 50
+	maxCartProducts   = 50
 )
 
 type State struct {
 	SessionID          string    `json:"session_id"`
+	SiteID             string    `json:"site_id"`
 	AnonymousUserID    string    `json:"anonymous_user_id"`
+	AssignedModel      string    `json:"assigned_model"`
 	Status             string    `json:"status"`
 	StartedAt          time.Time `json:"started_at"`
 	LastEventAt        time.Time `json:"last_event_at"`
@@ -30,11 +33,13 @@ type State struct {
 	ClickCount         int       `json:"click_count"`
 	SearchCount        int       `json:"search_count"`
 	IdleCount          int       `json:"idle_count"`
+	ExitIntents        int       `json:"exit_intents"`
 	CartItems          int       `json:"cart_items"`
 	CartValue          int       `json:"cart_value"`
 	CartAdditions      int       `json:"cart_additions"`
 	CartRemovals       int       `json:"cart_removals"`
 	CartUpdates        int       `json:"cart_updates"`
+	CartProductIDs     []string  `json:"cart_product_ids"`
 	CheckoutStartedAt  time.Time `json:"checkout_started_at"`
 	CheckoutExits      int       `json:"checkout_exits"`
 	LastProductViewAt  time.Time `json:"last_product_view_at"`
@@ -43,17 +48,20 @@ type State struct {
 	ModelVersion       string    `json:"model_version"`
 	IsHoldout          bool      `json:"is_holdout"`
 	InterventionCount  int       `json:"intervention_count"`
+	InterventionTypes  []string  `json:"intervention_types"`
 	LastInterventionAt time.Time `json:"last_intervention_at"`
 	DismissedTypes     []string  `json:"dismissed_types"`
 }
 
 func NewState(sessionID, anonymousUserID string) *State {
 	return &State{
-		SessionID:        sessionID,
-		AnonymousUserID:  anonymousUserID,
-		Status:           StatusActive,
-		ViewedProductIDs: []string{},
-		DismissedTypes:   []string{},
+		SessionID:         sessionID,
+		AnonymousUserID:   anonymousUserID,
+		Status:            StatusActive,
+		ViewedProductIDs:  []string{},
+		CartProductIDs:    []string{},
+		InterventionTypes: []string{},
+		DismissedTypes:    []string{},
 	}
 }
 
@@ -84,9 +92,11 @@ func (s *State) Apply(event events.Event) {
 	case events.AddToCart:
 		s.CartAdditions++
 		s.changeCart(event)
+		s.rememberCartProduct(event.ProductID)
 	case events.RemoveFromCart:
 		s.CartRemovals++
 		s.changeCart(event)
+		s.forgetCartProduct(event.ProductID)
 	case events.CartUpdate:
 		s.CartUpdates++
 		s.changeCart(event)
@@ -102,6 +112,8 @@ func (s *State) Apply(event events.Event) {
 		s.setCartTotals(event)
 	case events.Idle:
 		s.IdleCount++
+	case events.ExitIntent:
+		s.ExitIntents++
 	case events.InterventionDismissed:
 		s.rememberDismissed(event)
 	}
@@ -126,6 +138,39 @@ func (s *State) setCartTotals(event events.Event) {
 	if value, ok := events.MetadataInt(event.Metadata, "cart_value"); ok {
 		s.CartValue = value
 	}
+}
+
+func (s *State) RecordIntervention(interventionType string) {
+	s.InterventionCount++
+	s.InterventionTypes = append(s.InterventionTypes, interventionType)
+	s.LastInterventionAt = s.LastEventAt
+}
+
+func (s *State) Stage() string {
+	switch {
+	case !s.CheckoutStartedAt.IsZero() && s.CartItems > 0:
+		return "checkout"
+	case s.CartItems > 0:
+		return "cart"
+	default:
+		return "browse"
+	}
+}
+
+func (s *State) rememberCartProduct(productID string) {
+	if productID == "" || slices.Contains(s.CartProductIDs, productID) {
+		return
+	}
+	s.CartProductIDs = append(s.CartProductIDs, productID)
+	if len(s.CartProductIDs) > maxCartProducts {
+		s.CartProductIDs = s.CartProductIDs[1:]
+	}
+}
+
+func (s *State) forgetCartProduct(productID string) {
+	s.CartProductIDs = slices.DeleteFunc(s.CartProductIDs, func(id string) bool {
+		return id == productID
+	})
 }
 
 func (s *State) rememberProduct(productID string) {

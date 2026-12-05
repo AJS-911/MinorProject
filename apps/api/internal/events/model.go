@@ -2,6 +2,7 @@ package events
 
 import (
 	"math"
+	"slices"
 	"time"
 )
 
@@ -19,6 +20,7 @@ const (
 	Purchase              = "PURCHASE"
 	Idle                  = "IDLE"
 	SessionEnd            = "SESSION_END"
+	ExitIntent            = "EXIT_INTENT"
 	InterventionShown     = "INTERVENTION_SHOWN"
 	InterventionClicked   = "INTERVENTION_CLICKED"
 	InterventionDismissed = "INTERVENTION_DISMISSED"
@@ -29,7 +31,24 @@ const (
 	InterventionShippingInfo   = "SHIPPING_INFO"
 	InterventionRecommendation = "RECOMMENDATION"
 	InterventionAssistance     = "ASSISTANCE"
+	InterventionFreeShipping   = "FREE_SHIPPING_PROGRESS"
+	InterventionCoupon         = "COUPON"
+	InterventionTrust          = "TRUST"
+	InterventionDelivery       = "DELIVERY_ESTIMATE"
+	InterventionLowStock       = "LOW_STOCK"
+	InterventionSocialProof    = "SOCIAL_PROOF"
+	InterventionCheaper        = "CHEAPER_ALTERNATIVE"
+	InterventionHelpChat       = "HELP_CHAT"
+	InterventionSaveCart       = "SAVE_CART"
+	InterventionPayLater       = "PAY_LATER"
 )
+
+var InterventionTypes = []string{
+	InterventionHelpChat, InterventionCoupon, InterventionSaveCart, InterventionAssistance, InterventionTrust,
+	InterventionCheaper, InterventionLowStock, InterventionPayLater, InterventionFreeShipping,
+	InterventionShippingInfo, InterventionDelivery, InterventionSocialProof, InterventionRecommendation,
+	InterventionReminder,
+}
 
 type Event struct {
 	EventID   string         `json:"event_id"`
@@ -50,6 +69,7 @@ var knownTypes = map[string]bool{
 	ProductClick: true, AddToCart: true, RemoveFromCart: true, CartUpdate: true,
 	CheckoutStart: true, CheckoutExit: true, Purchase: true, Idle: true,
 	SessionEnd: true, InterventionShown: true, InterventionClicked: true, InterventionDismissed: true,
+	ExitIntent: true,
 }
 
 var activityTypes = map[string]bool{
@@ -61,7 +81,7 @@ var activityTypes = map[string]bool{
 var modelTypes = map[string]bool{
 	PageView: true, ProductView: true, Search: true, ProductClick: true,
 	AddToCart: true, RemoveFromCart: true, CartUpdate: true,
-	CheckoutStart: true, CheckoutExit: true, Idle: true,
+	CheckoutStart: true, CheckoutExit: true, Idle: true, ExitIntent: true,
 }
 
 var interventionOutcomes = map[string]string{
@@ -70,14 +90,13 @@ var interventionOutcomes = map[string]string{
 	InterventionDismissed: "dismissed",
 }
 
-var interventionTypes = map[string]bool{
-	InterventionReminder: true, InterventionShippingInfo: true,
-	InterventionRecommendation: true, InterventionAssistance: true,
-}
-
 func InterventionOutcome(eventType string) (string, bool) {
 	outcome, ok := interventionOutcomes[eventType]
 	return outcome, ok
+}
+
+func IsInterventionType(interventionType string) bool {
+	return slices.Contains(InterventionTypes, interventionType)
 }
 
 func IsActivity(eventType string) bool {

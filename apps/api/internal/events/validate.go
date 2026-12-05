@@ -28,7 +28,9 @@ var intLimits = map[string][2]int{
 	"idle_seconds": {1, 86400},
 }
 
-var paymentMethods = map[string]bool{"cod": true, "upi": true, "card": true}
+var paymentMethods = map[string]bool{"cod": true, "upi": true, "card": true, "emi": true}
+
+var exitSignals = map[string]bool{"pointer": true, "tab_hidden": true}
 
 var needsProductID = map[string]bool{
 	ProductView: true, ProductClick: true, AddToCart: true, RemoveFromCart: true, CartUpdate: true,
@@ -164,7 +166,12 @@ func validateMetadataValue(metadata map[string]any, key string) string {
 	case "payment_method":
 		method, _ := MetadataString(metadata, key)
 		if !paymentMethods[method] {
-			return "metadata.payment_method must be cod, upi or card"
+			return "metadata.payment_method must be cod, upi, card or emi"
+		}
+	case "signal":
+		signal, _ := MetadataString(metadata, key)
+		if !exitSignals[signal] {
+			return "metadata.signal must be pointer or tab_hidden"
 		}
 	case "intervention_id":
 		interventionID, _ := MetadataString(metadata, key)
@@ -173,7 +180,7 @@ func validateMetadataValue(metadata map[string]any, key string) string {
 		}
 	case "intervention_type":
 		interventionType, _ := MetadataString(metadata, key)
-		if !interventionTypes[interventionType] {
+		if !IsInterventionType(interventionType) {
 			return "metadata.intervention_type is not supported"
 		}
 	}

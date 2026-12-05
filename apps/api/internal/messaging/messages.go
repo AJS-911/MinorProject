@@ -47,6 +47,7 @@ type Intervention struct {
 	Kind           string    `json:"kind"`
 	InterventionID string    `json:"intervention_id"`
 	SessionID      string    `json:"session_id,omitempty"`
+	SiteID         string    `json:"site_id,omitempty"`
 	At             time.Time `json:"at"`
 	Type           string    `json:"type,omitempty"`
 	Priority       string    `json:"priority,omitempty"`
@@ -54,5 +55,12 @@ type Intervention struct {
 	RiskScore      float64   `json:"risk_score,omitempty"`
 	ModelVersion   string    `json:"model_version,omitempty"`
 	Holdout        bool      `json:"holdout,omitempty"`
+	TriggerEvent   string    `json:"trigger_event,omitempty"`
+	Eligible       []string  `json:"eligible,omitempty"`
+	Propensity     float64   `json:"propensity,omitempty"`
+	Selection      string    `json:"selection,omitempty"`
+	Segment        string    `json:"segment,omitempty"`
+	Channel        string    `json:"channel,omitempty"`
+	CartValue      int       `json:"cart_value,omitempty"`
 	Outcome        string    `json:"outcome,omitempty"`
 }

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "features": [
     "session_duration_sec",
     "event_count",
@@ -21,6 +21,7 @@
     "checkout_duration_sec",
     "checkout_exits",
     "idle_count",
+    "exit_intents",
     "time_since_last_activity_sec",
     "time_since_product_view_sec",
     "time_since_cart_change_sec",

@@ -23,7 +23,7 @@ func NewQueries(db *pgxpool.Pool) *Queries {
 	return &Queries{db: db}
 }
 
-func (q *Queries) Overview(ctx context.Context, since time.Time, sessionTTL time.Duration) (Overview, error) {
+func (q *Queries) Overview(ctx context.Context, siteID string, since time.Time, sessionTTL time.Duration) (Overview, error) {
 	var overview Overview
 
 	err := q.db.QueryRow(ctx, `
@@ -32,13 +32,15 @@ func (q *Queries) Overview(ctx context.Context, since time.Time, sessionTTL time
 			count(*) FILTER (WHERE started_at >= $1),
 			count(*) FILTER (WHERE started_at >= $1 AND status = 'converted'),
 			count(*) FILTER (WHERE started_at >= $1 AND status = 'abandoned')
-		FROM sessions`, since, sessionTTL.Seconds()).
+		FROM sessions WHERE site_id = $3`, since, sessionTTL.Seconds(), siteID).
 		Scan(&overview.ActiveSessions, &overview.SessionsStarted, &overview.Converted, &overview.Abandoned)
 	if err != nil {
 		return overview, fmt.Errorf("session counts: %w", err)
 	}
 
-	err = q.db.QueryRow(ctx, "SELECT count(*) FROM events WHERE received_at > now() - interval '1 minute'").
+	err = q.db.QueryRow(ctx, `
+		SELECT count(*) FROM events e JOIN sessions s ON s.session_id = e.session_id
+		WHERE s.site_id = $1 AND e.received_at > now() - interval '1 minute'`, siteID).
 		Scan(&overview.EventsLastMinute)
 	if err != nil {
 		return overview, fmt.Errorf("recent events: %w", err)
@@ -49,25 +51,26 @@ func (q *Queries) Overview(ctx context.Context, since time.Time, sessionTTL time
 	overview.ConversionRate = rate(overview.Converted, finished)
 	overview.AbandonmentRate = rate(overview.Abandoned, finished)
 
-	if overview.RiskDistribution, err = q.riskDistribution(ctx, since); err != nil {
+	if overview.RiskDistribution, err = q.riskDistribution(ctx, siteID, since); err != nil {
 		return overview, err
 	}
-	if overview.InterventionsByType, err = q.interventionsByType(ctx, since); err != nil {
+	if overview.InterventionsByType, err = q.interventionsByType(ctx, siteID, since); err != nil {
 		return overview, err
 	}
 	overview.InterventionTotals = sumInterventions(overview.InterventionsByType)
-	if overview.TreatmentGroups, err = q.treatmentGroups(ctx, since); err != nil {
+	if overview.TreatmentGroups, err = q.treatmentGroups(ctx, siteID, since); err != nil {
 		return overview, err
 	}
 	overview.ActiveModel, err = q.activeModel(ctx)
 	return overview, err
 }
 
-func (q *Queries) riskDistribution(ctx context.Context, since time.Time) ([]RiskBucket, error) {
+func (q *Queries) riskDistribution(ctx context.Context, siteID string, since time.Time) ([]RiskBucket, error) {
 	rows, err := q.db.Query(ctx, `
-		SELECT least(floor(risk_score * 10), 9)::int AS bucket, count(*)
-		FROM predictions WHERE created_at >= $1
-		GROUP BY 1`, since)
+		SELECT least(floor(p.risk_score * 10), 9)::int AS bucket, count(*)
+		FROM predictions p JOIN sessions s ON s.session_id = p.session_id
+		WHERE s.site_id = $2 AND p.created_at >= $1
+		GROUP BY 1`, since, siteID)
 	if err != nil {
 		return nil, fmt.Errorf("risk distribution: %w", err)
 	}
@@ -89,15 +92,16 @@ func (q *Queries) riskDistribution(ctx context.Context, since time.Time) ([]Risk
 	return buckets, nil
 }
 
-func (q *Queries) interventionsByType(ctx context.Context, since time.Time) ([]InterventionStats, error) {
+func (q *Queries) interventionsByType(ctx context.Context, siteID string, since time.Time) ([]InterventionStats, error) {
 	rows, err := q.db.Query(ctx, `
-		SELECT type, count(*),
-			count(*) FILTER (WHERE holdout),
-			count(*) FILTER (WHERE shown),
-			count(*) FILTER (WHERE clicked),
-			count(*) FILTER (WHERE dismissed)
-		FROM interventions WHERE created_at >= $1
-		GROUP BY type ORDER BY type`, since)
+		SELECT i.type, count(*),
+			count(*) FILTER (WHERE i.holdout),
+			count(*) FILTER (WHERE i.shown),
+			count(*) FILTER (WHERE i.clicked),
+			count(*) FILTER (WHERE i.dismissed)
+		FROM interventions i JOIN sessions s ON s.session_id = i.session_id
+		WHERE s.site_id = $2 AND i.created_at >= $1
+		GROUP BY i.type ORDER BY i.type`, since, siteID)
 	if err != nil {
 		return nil, fmt.Errorf("interventions by type: %w", err)
 	}
@@ -116,16 +120,16 @@ func sumInterventions(byType []InterventionStats) InterventionStats {
 	return total
 }
 
-func (q *Queries) treatmentGroups(ctx context.Context, since time.Time) ([]GroupConversion, error) {
+func (q *Queries) treatmentGroups(ctx context.Context, siteID string, since time.Time) ([]GroupConversion, error) {
 	rows, err := q.db.Query(ctx, `
 		SELECT CASE WHEN s.is_holdout THEN 'holdout' ELSE 'treated' END,
 			count(*),
 			count(*) FILTER (WHERE s.status = 'converted')
 		FROM sessions s
-		WHERE s.started_at >= $1
+		WHERE s.site_id = $2 AND s.started_at >= $1
 		  AND s.status IN ('converted', 'abandoned')
 		  AND EXISTS (SELECT 1 FROM interventions i WHERE i.session_id = s.session_id)
-		GROUP BY 1 ORDER BY 1 DESC`, since)
+		GROUP BY 1 ORDER BY 1 DESC`, since, siteID)
 	if err != nil {
 		return nil, fmt.Errorf("treatment groups: %w", err)
 	}
@@ -161,8 +165,8 @@ func (q *Queries) ListSessions(ctx context.Context, filter SessionFilter) (Sessi
 
 	err := q.db.QueryRow(ctx, `
 		SELECT count(*) FROM sessions
-		WHERE ($1 = '' OR status = $1) AND ($2 = '' OR session_id LIKE $2 || '%')`,
-		filter.Status, filter.Search).Scan(&page.Total)
+		WHERE site_id = $3 AND ($1 = '' OR status = $1) AND ($2 = '' OR session_id LIKE $2 || '%')`,
+		filter.Status, filter.Search, filter.SiteID).Scan(&page.Total)
 	if err != nil {
 		return page, fmt.Errorf("count sessions: %w", err)
 	}
@@ -173,10 +177,10 @@ func (q *Queries) ListSessions(ctx context.Context, filter SessionFilter) (Sessi
 			 ORDER BY p.trigger_time DESC LIMIT 1),
 			(SELECT count(*) FROM interventions i WHERE i.session_id = s.session_id)::int
 		FROM sessions s
-		WHERE ($1 = '' OR s.status = $1) AND ($2 = '' OR s.session_id LIKE $2 || '%')
+		WHERE s.site_id = $5 AND ($1 = '' OR s.status = $1) AND ($2 = '' OR s.session_id LIKE $2 || '%')
 		ORDER BY s.started_at DESC
 		LIMIT $3 OFFSET $4`,
-		filter.Status, filter.Search, filter.Limit, (filter.Page-1)*filter.Limit)
+		filter.Status, filter.Search, filter.Limit, (filter.Page-1)*filter.Limit, filter.SiteID)
 	if err != nil {
 		return page, fmt.Errorf("list sessions: %w", err)
 	}
@@ -189,7 +193,7 @@ func (q *Queries) SessionDetail(ctx context.Context, sessionID string) (SessionD
 	var detail SessionDetail
 
 	rows, err := q.db.Query(ctx, `
-		SELECT session_id, anonymous_user_id, status, started_at, last_seen_at, ended_at,
+		SELECT session_id, site_id, anonymous_user_id, status, started_at, last_seen_at, ended_at,
 			last_event_type, total_events, cart_value, converted, is_holdout
 		FROM sessions WHERE session_id = $1`, sessionID)
 	if err != nil {
@@ -237,10 +241,13 @@ func (q *Queries) sessionPredictions(ctx context.Context, sessionID string) ([]P
 
 func (q *Queries) sessionInterventions(ctx context.Context, sessionID string) ([]InterventionRecord, error) {
 	rows, err := q.db.Query(ctx, `
-		SELECT intervention_id, created_at, type, priority, reason, risk_score::float8,
-			holdout, shown, clicked, dismissed, outcome_at
-		FROM interventions WHERE session_id = $1
-		ORDER BY created_at`, sessionID)
+		SELECT i.intervention_id, i.created_at, i.type, i.priority, i.reason, i.risk_score::float8,
+			i.holdout, i.shown, i.clicked, i.dismissed, i.outcome_at, i.trigger_event, i.eligible,
+			i.propensity::float8, i.selection, i.segment, i.channel,
+			coalesce(c.code, ''), c.redeemed_at IS NOT NULL
+		FROM interventions i LEFT JOIN coupons c ON c.intervention_id = i.intervention_id
+		WHERE i.session_id = $1
+		ORDER BY i.created_at`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -256,6 +263,40 @@ func (q *Queries) ModelVersions(ctx context.Context) ([]ModelVersion, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[ModelVersion])
+}
+
+func (q *Queries) Learning(ctx context.Context, siteID string) (LearningReport, error) {
+	report := LearningReport{Actions: []ActionOutcome{}, Baselines: []SegmentBaseline{}}
+	since := time.Now().AddDate(0, 0, -30)
+
+	rows, err := q.db.Query(ctx, `
+		SELECT i.type, i.segment, count(*)::int,
+			(count(*) FILTER (WHERE i.shown))::int,
+			(count(*) FILTER (WHERE i.clicked))::int,
+			(count(*) FILTER (WHERE s.status = 'converted'))::int,
+			avg(i.propensity)::float8
+		FROM interventions i JOIN sessions s ON s.session_id = i.session_id
+		WHERE s.site_id = $1 AND NOT i.holdout AND i.segment <> '' AND i.created_at >= $2
+		  AND s.status IN ('converted', 'abandoned')
+		GROUP BY 1, 2 ORDER BY 2, 1`, siteID, since)
+	if err != nil {
+		return report, fmt.Errorf("action outcomes: %w", err)
+	}
+	if report.Actions, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ActionOutcome]); err != nil {
+		return report, fmt.Errorf("action outcomes: %w", err)
+	}
+
+	rows, err = q.db.Query(ctx, `
+		SELECT i.segment, count(*)::int, (count(*) FILTER (WHERE s.status = 'converted'))::int
+		FROM interventions i JOIN sessions s ON s.session_id = i.session_id
+		WHERE s.site_id = $1 AND i.holdout AND i.segment <> '' AND i.created_at >= $2
+		  AND s.status IN ('converted', 'abandoned')
+		GROUP BY 1 ORDER BY 1`, siteID, since)
+	if err != nil {
+		return report, fmt.Errorf("holdout baselines: %w", err)
+	}
+	report.Baselines, err = pgx.CollectRows(rows, pgx.RowToStructByPos[SegmentBaseline])
+	return report, err
 }
 
 func rate(part, total int) float64 {

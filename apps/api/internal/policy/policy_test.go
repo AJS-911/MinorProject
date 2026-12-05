@@ -1,23 +1,26 @@
 package policy
 
 import (
+	"math/rand/v2"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"mira-stream/api/internal/events"
 	"mira-stream/api/internal/inference"
 	"mira-stream/api/internal/sessions"
+	"mira-stream/api/internal/sites"
 )
 
 func testConfig() Config {
 	return Config{
-		LowThreshold:          0.40,
-		MediumThreshold:       0.65,
-		HighThreshold:         0.80,
-		Cooldown:              60 * time.Second,
-		MaxPerSession:         2,
-		MinEvents:             5,
-		FreeShippingThreshold: 999,
+		LowThreshold:    0.40,
+		MediumThreshold: 0.65,
+		HighThreshold:   0.80,
+		Cooldown:        60 * time.Second,
+		MaxPerSession:   2,
+		MinEvents:       5,
 	}
 }
 
@@ -27,15 +30,17 @@ func at(seconds int) time.Time {
 
 func activeState() *sessions.State {
 	state := sessions.NewState("sess_1", "anon_1")
+	state.SiteID = sites.DemoSiteID
 	state.EventCount = 8
 	state.StartedAt = at(0)
 	state.LastEventAt = at(300)
 	return state
 }
 
-func withCart(state *sessions.State, items, value int) *sessions.State {
+func withCart(state *sessions.State, items, value int, productIDs ...string) *sessions.State {
 	state.CartItems = items
 	state.CartValue = value
+	state.CartProductIDs = productIDs
 	return state
 }
 
@@ -44,8 +49,31 @@ func withViewed(state *sessions.State, productIDs ...string) *sessions.State {
 	return state
 }
 
+func inCheckoutState() *sessions.State {
+	state := withCart(activeState(), 2, 3000)
+	state.CheckoutStartedAt = at(200)
+	return state
+}
+
 func risk(score float64) inference.Prediction {
 	return inference.Prediction{Score: score, ModelVersion: "test-model"}
+}
+
+func input(state *sessions.State, prediction inference.Prediction) Input {
+	return Input{
+		State:      state,
+		Prediction: prediction,
+		Settings:   sites.DemoSettings(3000),
+		Facts:      Facts{FreeShippingThreshold: 999},
+	}
+}
+
+func seeded() *rand.Rand {
+	return rand.New(rand.NewPCG(1, 2))
+}
+
+func decide(in Input) Decision {
+	return Decide(in, testConfig(), seeded())
 }
 
 func TestDecideGates(t *testing.T) {
@@ -79,7 +107,7 @@ func TestDecideGates(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			decision := Decide(tt.state(), risk(0.9), testConfig())
+			decision := decide(input(tt.state(), risk(0.9)))
 			if decision.Intervene || decision.Reason != tt.reason {
 				t.Fatalf("expected no action because of %q, got %+v", tt.reason, decision)
 			}
@@ -92,7 +120,7 @@ func TestCooldownEndsAfterConfiguredTime(t *testing.T) {
 	state.InterventionCount = 1
 	state.LastInterventionAt = at(240)
 
-	if decision := Decide(state, risk(0.5), testConfig()); !decision.Intervene {
+	if decision := decide(input(state, risk(0.5))); !decision.Intervene {
 		t.Fatalf("an intervention should be allowed exactly one cooldown later, got %+v", decision)
 	}
 }
@@ -114,63 +142,107 @@ func TestRiskBandBoundaries(t *testing.T) {
 	}
 }
 
-func TestDecideChoosesActionableIntervention(t *testing.T) {
-	inCheckout := func() *sessions.State {
-		state := withCart(activeState(), 2, 3000)
-		state.CheckoutStartedAt = at(200)
-		return state
+func TestRulesPickTheStrongestEligibleAction(t *testing.T) {
+	addOns := func(in Input) Input {
+		in.Facts.AddOns = []ProductCard{{ProductID: "120", Name: "Electric Kettle 1.5L", Price: 1199, Stock: 30}}
+		return in
 	}
+	trust := func(in Input) Input {
+		in.Facts.StoreTrust = "Cash on delivery and free returns."
+		return in
+	}
+	couponReady := func(in Input) Input {
+		in.Facts.CouponReady = true
+		return in
+	}
+	plain := func(in Input) Input { return in }
 
 	tests := []struct {
 		name         string
 		state        *sessions.State
 		prediction   inference.Prediction
+		adjust       func(Input) Input
 		wantType     string
 		wantPriority string
 	}{
-		{"low risk with a small cart", withCart(activeState(), 1, 499), risk(0.45), events.InterventionReminder, PriorityLow},
-		{"low risk with free shipping", withCart(activeState(), 2, 1500), risk(0.45), events.InterventionShippingInfo, PriorityLow},
-		{"medium risk while comparing", withViewed(activeState(), "101", "102"), risk(0.70), events.InterventionAssistance, PriorityMedium},
-		{"medium risk after one product", withViewed(activeState(), "101"), risk(0.70), events.InterventionRecommendation, PriorityMedium},
-		{"high risk in checkout", inCheckout(), risk(0.90), events.InterventionAssistance, PriorityHigh},
-		{"high risk with a cart", withCart(activeState(), 1, 700), risk(0.90), events.InterventionReminder, PriorityHigh},
+		{"low risk with a small cart", withCart(activeState(), 1, 499), risk(0.45), plain, events.InterventionReminder, PriorityLow},
+		{"low risk below free shipping", withCart(activeState(), 1, 599), risk(0.45), addOns, events.InterventionFreeShipping, PriorityLow},
+		{"low risk with free shipping", withCart(activeState(), 2, 1500), risk(0.45), plain, events.InterventionShippingInfo, PriorityLow},
+		{"medium risk while comparing", withViewed(activeState(), "101", "102"), risk(0.70), plain, events.InterventionAssistance, PriorityMedium},
+		{"medium risk after one product", withViewed(activeState(), "101"), risk(0.70), plain, events.InterventionRecommendation, PriorityMedium},
+		{"medium risk with a cart", withCart(activeState(), 1, 1500), risk(0.70), trust, events.InterventionTrust, PriorityMedium},
+		{"high risk in checkout", inCheckoutState(), risk(0.90), plain, events.InterventionHelpChat, PriorityHigh},
+		{"high risk with a cart", withCart(activeState(), 1, 700), risk(0.90), plain, events.InterventionSaveCart, PriorityHigh},
+		{"high risk with a coupon ready", withCart(activeState(), 1, 1700), risk(0.90), couponReady, events.InterventionCoupon, PriorityHigh},
 		{
 			"fallback model stays conservative",
 			withCart(activeState(), 1, 700),
 			inference.Prediction{Score: 0.90, ModelVersion: inference.FallbackVersion, UsedFallback: true},
-			events.InterventionReminder, PriorityLow,
+			plain, events.InterventionReminder, PriorityLow,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			decision := Decide(tt.state, tt.prediction, testConfig())
+			decision := decide(tt.adjust(input(tt.state, tt.prediction)))
 			if !decision.Intervene || decision.Type != tt.wantType || decision.Priority != tt.wantPriority {
 				t.Fatalf("want %s/%s, got %+v", tt.wantType, tt.wantPriority, decision)
+			}
+			if decision.Propensity != 1 || decision.Selection != sites.SelectionRules || decision.Eligible[0] != tt.wantType {
+				t.Fatalf("rules must pick the first eligible action with propensity 1, got %+v", decision)
 			}
 		})
 	}
 }
 
-func TestDecideSkipsLowRiskAndNothingActionable(t *testing.T) {
-	if decision := Decide(withCart(activeState(), 1, 500), risk(0.2), testConfig()); decision.Intervene || decision.Reason != "low risk" {
-		t.Fatalf("expected low risk, got %+v", decision)
+func TestExitIntentRaisesPriority(t *testing.T) {
+	cartState := withCart(activeState(), 1, 700)
+	in := input(cartState, risk(0.10))
+	in.Trigger = events.ExitIntent
+	if decision := decide(in); !decision.Intervene || decision.Priority != PriorityHigh || decision.Reason != "exit intent" {
+		t.Fatalf("exit intent with a cart should be high priority, got %+v", decision)
 	}
-	if decision := Decide(activeState(), risk(0.5), testConfig()); decision.Intervene || decision.Reason != "nothing actionable" {
-		t.Fatalf("an empty cart at low risk has nothing to act on, got %+v", decision)
+
+	in = input(withViewed(activeState(), "101"), risk(0.10))
+	in.Trigger = events.ExitIntent
+	if decision := decide(in); decision.Priority != PriorityMedium {
+		t.Fatalf("exit intent while browsing should be medium priority, got %+v", decision)
+	}
+
+	in = input(activeState(), risk(0.10))
+	in.Trigger = events.ExitIntent
+	if decision := decide(in); decision.Intervene || decision.Reason != "low risk" {
+		t.Fatalf("exit intent with nothing to save should not intervene, got %+v", decision)
 	}
 }
 
-func TestDecideRespectsDismissedTypes(t *testing.T) {
-	state := withCart(activeState(), 2, 1500)
-	state.DismissedTypes = []string{events.InterventionShippingInfo}
-	if decision := Decide(state, risk(0.45), testConfig()); decision.Type != events.InterventionReminder {
-		t.Fatalf("expected the next option after a dismissed type, got %+v", decision)
+func TestEligibleSkipsDismissedRepeatedAndDisabledActions(t *testing.T) {
+	state := withViewed(withCart(activeState(), 2, 1500), "101")
+	in := input(state, risk(0.45))
+	before := Eligible(in, PriorityLow)
+	for _, want := range []string{events.InterventionShippingInfo, events.InterventionRecommendation, events.InterventionReminder} {
+		if !slices.Contains(before, want) {
+			t.Fatalf("%s should be eligible, got %v", want, before)
+		}
 	}
 
-	state.DismissedTypes = []string{events.InterventionShippingInfo, events.InterventionReminder}
-	if decision := Decide(state, risk(0.45), testConfig()); decision.Intervene {
-		t.Fatalf("all options were dismissed, got %+v", decision)
+	state.DismissedTypes = []string{events.InterventionShippingInfo}
+	state.InterventionTypes = []string{events.InterventionRecommendation}
+	in.Settings.Actions[events.InterventionReminder] = false
+	after := Eligible(in, PriorityLow)
+	for _, gone := range []string{events.InterventionShippingInfo, events.InterventionRecommendation, events.InterventionReminder} {
+		if slices.Contains(after, gone) {
+			t.Fatalf("%s should not be eligible, got %v", gone, after)
+		}
+	}
+}
+
+func TestDecideSkipsLowRiskAndNothingActionable(t *testing.T) {
+	if decision := decide(input(withCart(activeState(), 1, 500), risk(0.2))); decision.Intervene || decision.Reason != "low risk" {
+		t.Fatalf("expected low risk, got %+v", decision)
+	}
+	if decision := decide(input(activeState(), risk(0.5))); decision.Intervene || decision.Reason != "nothing actionable" {
+		t.Fatalf("an empty cart at low risk has nothing to act on, got %+v", decision)
 	}
 }
 
@@ -179,43 +251,142 @@ func TestHoldoutDoesNotChangeDecision(t *testing.T) {
 	holdout := withCart(activeState(), 1, 700)
 	holdout.IsHoldout = true
 
-	if Decide(treated, risk(0.9), testConfig()) != Decide(holdout, risk(0.9), testConfig()) {
+	first, second := decide(input(treated, risk(0.9))), decide(input(holdout, risk(0.9)))
+	if first.Type != second.Type || first.Priority != second.Priority || !slices.Equal(first.Eligible, second.Eligible) {
 		t.Fatal("holdout sessions must get the same decision as treated sessions")
 	}
 }
 
+func TestRandomSelectionLogsUniformPropensity(t *testing.T) {
+	in := input(withViewed(withCart(activeState(), 2, 1500), "101"), risk(0.45))
+	in.Settings.Selection = sites.SelectionRandom
+	rng := seeded()
+
+	chosen := map[string]bool{}
+	for range 300 {
+		decision := Decide(in, testConfig(), rng)
+		if decision.Propensity != 1/float64(len(decision.Eligible)) {
+			t.Fatalf("random selection must log 1/k, got %v for %d actions", decision.Propensity, len(decision.Eligible))
+		}
+		chosen[decision.Type] = true
+	}
+	if len(chosen) != len(Eligible(in, PriorityLow)) {
+		t.Fatalf("random selection should try every eligible action, tried %v", chosen)
+	}
+}
+
+func TestBanditPrefersTheArmThatConverts(t *testing.T) {
+	in := input(withCart(activeState(), 1, 1700), risk(0.90))
+	in.Facts.CouponReady = true
+	in.Settings.Selection = sites.SelectionBandit
+	segment := "cart/high"
+	in.Arms = Arms{
+		ArmKey(segment, events.InterventionCoupon):       {Decisions: 200, Conversions: 90},
+		ArmKey(segment, events.InterventionSaveCart):     {Decisions: 200, Conversions: 10},
+		ArmKey(segment, events.InterventionReminder):     {Decisions: 200, Conversions: 20},
+		ArmKey(segment, events.InterventionShippingInfo): {Decisions: 200, Conversions: 30},
+	}
+	rng := seeded()
+
+	coupons := 0
+	for range 200 {
+		decision := Decide(in, testConfig(), rng)
+		if decision.Segment != segment || decision.Propensity <= 0 || decision.Propensity > 1 {
+			t.Fatalf("unexpected bandit decision %+v", decision)
+		}
+		if decision.Type == events.InterventionCoupon {
+			coupons++
+			if decision.Propensity < 0.9 {
+				t.Fatalf("the best arm should have a high propensity, got %v", decision.Propensity)
+			}
+		}
+	}
+	if coupons < 170 {
+		t.Fatalf("the bandit chose the best arm only %d of 200 times", coupons)
+	}
+}
+
+func TestBanditWithoutDataSpreadsTheChoice(t *testing.T) {
+	in := input(inCheckoutState(), risk(0.90))
+	in.Settings.Selection = sites.SelectionBandit
+	decision := Decide(in, testConfig(), seeded())
+
+	uniform := 1 / float64(len(decision.Eligible))
+	if decision.Propensity < uniform/2 || decision.Propensity > uniform*2 {
+		t.Fatalf("without data the propensity should be near %v, got %v", uniform, decision.Propensity)
+	}
+}
+
+func TestSampleBetaHasTheRightMean(t *testing.T) {
+	rng := seeded()
+	total := 0.0
+	for range 20000 {
+		total += sampleBeta(rng, 3, 7)
+	}
+	if mean := total / 20000; mean < 0.29 || mean > 0.31 {
+		t.Fatalf("Beta(3, 7) should average 0.3, got %v", mean)
+	}
+}
+
 func TestBuildMessage(t *testing.T) {
-	compare := BuildMessage(Decision{Type: events.InterventionAssistance}, withViewed(activeState(), "101", "102", "103", "104"))
+	compare, _ := BuildMessage(events.InterventionAssistance, input(withViewed(activeState(), "101", "102", "103", "104"), risk(0.7)), nil)
 	if compare.CTAURL != "/compare?ids=102,103,104" {
 		t.Errorf("compare link: got %s", compare.CTAURL)
 	}
 
-	recommend := BuildMessage(Decision{Type: events.InterventionRecommendation}, withViewed(activeState(), "101", "108"))
+	recommend, _ := BuildMessage(events.InterventionRecommendation, input(withViewed(activeState(), "101", "108"), risk(0.5)), nil)
 	if recommend.CTAURL != "/product/108#related" {
 		t.Errorf("recommendation link: got %s", recommend.CTAURL)
 	}
 
 	checkoutState := withCart(activeState(), 2, 123456)
 	checkoutState.CheckoutStartedAt = at(100)
-	checkout := BuildMessage(Decision{Type: events.InterventionAssistance}, checkoutState)
+	checkout, _ := BuildMessage(events.InterventionAssistance, input(checkoutState, risk(0.9)), nil)
 	if checkout.CTAURL != "/checkout" || checkout.Message != "Your cart total is ₹1,23,456. Review your items and place the order in one step." {
 		t.Errorf("checkout assistance: got %+v", checkout)
 	}
-}
 
-func BenchmarkDecide(b *testing.B) {
-	state := withViewed(withCart(activeState(), 2, 1500), "101", "102")
-	config := testConfig()
-	for b.Loop() {
-		Decide(state, risk(0.7), config)
+	offer := &CouponOffer{Code: "SAVE5-ABC234", Percent: 5, MaxDiscount: 300, ExpiresAt: time.Now().Add(30 * time.Minute)}
+	coupon, _ := BuildMessage(events.InterventionCoupon, input(withCart(activeState(), 1, 1700), risk(0.9)), offer)
+	if coupon.CTAURL != "/checkout?coupon=SAVE5-ABC234" || !strings.Contains(coupon.Message, "₹300") || coupon.Title != "5% off this order" {
+		t.Errorf("coupon: got %+v", coupon)
+	}
+
+	shippingInput := input(withCart(activeState(), 1, 599), risk(0.5))
+	shippingInput.Facts.AddOns = []ProductCard{{ProductID: "120", Price: 1199}}
+	shipping, products := BuildMessage(events.InterventionFreeShipping, shippingInput, nil)
+	if shipping.Title != "You are ₹400 away from free shipping" || len(products) != 1 {
+		t.Errorf("free shipping progress: got %+v %v", shipping, products)
+	}
+
+	lowStockInput := input(withCart(activeState(), 1, 5499, "122"), risk(0.7))
+	lowStockInput.Facts.LowStock = &ProductCard{ProductID: "122", Name: "Air Fryer 4L", Price: 5499, Stock: 3}
+	lowStock, _ := BuildMessage(events.InterventionLowStock, lowStockInput, nil)
+	if lowStock.CTAURL != "/checkout" || lowStock.Title != "Only 3 left in stock" {
+		t.Errorf("low stock in cart: got %+v", lowStock)
+	}
+
+	chat, _ := BuildMessage(events.InterventionHelpChat, input(inCheckoutState(), risk(0.9)), nil)
+	if chat.CTAAction != ActionOpenChat || chat.CTAURL != "" {
+		t.Errorf("help chat: got %+v", chat)
 	}
 }
 
-func TestFormatRupees(t *testing.T) {
-	tests := map[int]string{0: "₹0", 999: "₹999", 3499: "₹3,499", 54999: "₹54,999", 123456: "₹1,23,456", 12345678: "₹1,23,45,678"}
-	for amount, want := range tests {
-		if got := formatRupees(amount); got != want {
-			t.Errorf("%d: got %s, want %s", amount, got, want)
-		}
+func BenchmarkDecideRules(b *testing.B) {
+	in := input(withViewed(withCart(activeState(), 2, 1500), "101", "102"), risk(0.7))
+	config := testConfig()
+	rng := seeded()
+	for b.Loop() {
+		Decide(in, config, rng)
+	}
+}
+
+func BenchmarkDecideBandit(b *testing.B) {
+	in := input(withViewed(withCart(activeState(), 2, 1500), "101", "102"), risk(0.9))
+	in.Settings.Selection = sites.SelectionBandit
+	config := testConfig()
+	rng := seeded()
+	for b.Loop() {
+		Decide(in, config, rng)
 	}
 }

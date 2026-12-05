@@ -16,6 +16,7 @@ import (
 	"mira-stream/api/internal/metrics"
 	"mira-stream/api/internal/respond"
 	"mira-stream/api/internal/sessions"
+	"mira-stream/api/internal/sites"
 )
 
 var (
@@ -66,7 +67,7 @@ func (h *Handler) Overview(c *gin.Context) {
 		return
 	}
 
-	overview, err := h.queries.Overview(c.Request.Context(), time.Now().Add(-period), h.settings.SessionTTL)
+	overview, err := h.queries.Overview(c.Request.Context(), siteParam(c), time.Now().Add(-period), h.settings.SessionTTL)
 	if err != nil {
 		respond.InternalError(c, err)
 		return
@@ -116,6 +117,7 @@ func (h *Handler) Model(c *gin.Context) {
 
 func parseSessionFilter(c *gin.Context) (SessionFilter, error) {
 	filter := SessionFilter{
+		SiteID: siteParam(c),
 		Status: c.Query("status"),
 		Search: strings.TrimSpace(c.Query("search")),
 	}
@@ -133,6 +135,10 @@ func parseSessionFilter(c *gin.Context) (SessionFilter, error) {
 	}
 	filter.Limit, err = numberParam(c, "limit", 20, 50)
 	return filter, err
+}
+
+func siteParam(c *gin.Context) string {
+	return c.DefaultQuery("site", sites.DemoSiteID)
 }
 
 func numberParam(c *gin.Context, name string, fallback, maximum int) (int, error) {

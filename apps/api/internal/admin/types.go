@@ -65,6 +65,7 @@ type ModelSummary struct {
 }
 
 type SessionFilter struct {
+	SiteID string
 	Status string
 	Search string
 	Page   int
@@ -92,6 +93,7 @@ type SessionPage struct {
 
 type SessionRecord struct {
 	SessionID       string     `json:"session_id"`
+	SiteID          string     `json:"site_id"`
 	AnonymousUserID string     `json:"anonymous_user_id"`
 	Status          string     `json:"status"`
 	StartedAt       time.Time  `json:"started_at"`
@@ -135,6 +137,14 @@ type InterventionRecord struct {
 	Clicked        bool       `json:"clicked"`
 	Dismissed      bool       `json:"dismissed"`
 	OutcomeAt      *time.Time `json:"outcome_at"`
+	TriggerEvent   string     `json:"trigger_event"`
+	Eligible       []string   `json:"eligible"`
+	Propensity     float64    `json:"propensity"`
+	Selection      string     `json:"selection"`
+	Segment        string     `json:"segment"`
+	Channel        string     `json:"channel"`
+	CouponCode     string     `json:"coupon_code"`
+	CouponRedeemed bool       `json:"coupon_redeemed"`
 }
 
 type SessionDetail struct {
@@ -160,4 +170,26 @@ type ModelInfo struct {
 	Mode     string         `json:"mode"`
 	Versions []ModelVersion `json:"versions"`
 	Policy   PolicySettings `json:"policy"`
+}
+
+type ActionOutcome struct {
+	Type          string  `json:"type"`
+	Segment       string  `json:"segment"`
+	Decisions     int     `json:"decisions"`
+	Shown         int     `json:"shown"`
+	Clicked       int     `json:"clicked"`
+	Converted     int     `json:"converted"`
+	AvgPropensity float64 `json:"avg_propensity"`
+}
+
+type SegmentBaseline struct {
+	Segment   string `json:"segment"`
+	Decisions int    `json:"decisions"`
+	Converted int    `json:"converted"`
+}
+
+type LearningReport struct {
+	Selection string            `json:"selection"`
+	Actions   []ActionOutcome   `json:"actions"`
+	Baselines []SegmentBaseline `json:"baselines"`
 }

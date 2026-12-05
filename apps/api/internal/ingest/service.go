@@ -17,13 +17,20 @@ import (
 	"mira-stream/api/internal/features"
 	"mira-stream/api/internal/ids"
 	"mira-stream/api/internal/inference"
+	"mira-stream/api/internal/learning"
 	"mira-stream/api/internal/messaging"
 	"mira-stream/api/internal/metrics"
 	"mira-stream/api/internal/policy"
 	"mira-stream/api/internal/sessions"
+	"mira-stream/api/internal/shop"
+	"mira-stream/api/internal/sites"
 )
 
-var ErrSessionClosed = errors.New("session is closed")
+var (
+	ErrSessionClosed    = errors.New("session is closed")
+	ErrUnknownSite      = errors.New("unknown site key")
+	ErrOriginNotAllowed = errors.New("this origin is not allowed for the site")
+)
 
 type SessionInfo struct {
 	SessionID string    `json:"session_id"`
@@ -46,6 +53,11 @@ type Service struct {
 	predictor      *inference.Predictor
 	policy         policy.Config
 	holdoutPercent int
+	sites          *sites.Registry
+	catalog        *shop.Catalog
+	shop           *shop.Repository
+	storeSettings  shop.StoreSettings
+	learning       *learning.Stats
 }
 
 type Dependencies struct {
@@ -57,6 +69,11 @@ type Dependencies struct {
 	Predictor      *inference.Predictor
 	Policy         policy.Config
 	HoldoutPercent int
+	Sites          *sites.Registry
+	Catalog        *shop.Catalog
+	Shop           *shop.Repository
+	StoreSettings  shop.StoreSettings
+	Learning       *learning.Stats
 }
 
 func NewService(deps Dependencies) *Service {
@@ -69,12 +86,27 @@ func NewService(deps Dependencies) *Service {
 		predictor:      deps.Predictor,
 		policy:         deps.Policy,
 		holdoutPercent: deps.HoldoutPercent,
+		sites:          deps.Sites,
+		catalog:        deps.Catalog,
+		shop:           deps.Shop,
+		storeSettings:  deps.StoreSettings,
+		learning:       deps.Learning,
 	}
 }
 
-func (s *Service) CreateSession(ctx context.Context, anonymousUserID string) (SessionInfo, error) {
+func (s *Service) CreateSession(ctx context.Context, anonymousUserID, siteKey, origin string) (SessionInfo, error) {
+	site, err := s.siteFor(siteKey, origin)
+	if err != nil {
+		return SessionInfo{}, err
+	}
+
+	holdoutPercent := s.holdoutPercent
+	if site.Settings.DemoMode {
+		holdoutPercent = 0
+	}
 	state := sessions.NewState(ids.New("sess_"), anonymousUserID)
-	state.IsHoldout = rand.IntN(100) < s.holdoutPercent
+	state.SiteID = site.SiteID
+	state.IsHoldout = rand.IntN(100) < holdoutPercent
 
 	if err := s.repo.Create(ctx, state, time.Now()); err != nil {
 		return SessionInfo{}, err
@@ -119,7 +151,7 @@ func (s *Service) ProcessBatch(ctx context.Context, sessionID string, batch even
 	if trigger, found := lastModelEvent(newEvents); found && state.Status == sessions.StatusActive {
 		prediction := s.predictRisk(state, trigger, now)
 		if !pageIsClosing(newEvents) {
-			result.Intervention = s.decideIntervention(state, prediction, now)
+			result.Intervention = s.decideIntervention(ctx, state, prediction, trigger.EventType, now)
 		}
 	}
 
@@ -202,18 +234,35 @@ func (s *Service) rebuildState(ctx context.Context, sessionID string) (*sessions
 	if err != nil {
 		return nil, err
 	}
-	interventionCount, err := s.repo.InterventionCount(ctx, sessionID)
+	interventionTypes, err := s.repo.InterventionTypes(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
 
 	state := sessions.NewState(sessionID, row.AnonymousUserID)
+	state.SiteID = row.SiteID
 	state.IsHoldout = row.IsHoldout
+	state.AssignedModel = row.ModelVersion
 	for _, event := range history {
 		state.Apply(event)
 	}
-	state.InterventionCount = interventionCount
+	state.InterventionTypes = append(state.InterventionTypes, interventionTypes...)
+	state.InterventionCount = len(interventionTypes)
 	return state, nil
+}
+
+func (s *Service) siteFor(siteKey, origin string) (sites.Site, error) {
+	if siteKey == "" {
+		siteKey = sites.DemoSiteKey
+	}
+	site, ok := s.sites.ByKey(siteKey)
+	if !ok {
+		return site, ErrUnknownSite
+	}
+	if origin != "" && !site.AllowsOrigin(origin) {
+		return site, ErrOriginNotAllowed
+	}
+	return site, nil
 }
 
 func (s *Service) filterNewEvents(ctx context.Context, batch []events.Event) []events.Event {

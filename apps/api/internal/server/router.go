@@ -13,9 +13,14 @@ import (
 	"mira-stream/api/internal/ingest"
 	"mira-stream/api/internal/middleware"
 	"mira-stream/api/internal/shop"
+	"mira-stream/api/internal/sites"
 )
 
-const adminLoginsPerMinute = 5
+const (
+	adminLoginsPerMinute    = 5
+	assistantCallsPerMinute = 30
+	storeRequestsPerMinute  = 30
+)
 
 type Handlers struct {
 	Health    *HealthHandler
@@ -23,9 +28,10 @@ type Handlers struct {
 	Ingest    *ingest.Handler
 	AdminAuth *admin.AuthHandler
 	Admin     *admin.Handler
+	Sites     *admin.SiteAdmin
 }
 
-func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, handlers Handlers) (*gin.Engine, error) {
+func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, registry *sites.Registry, handlers Handlers) (*gin.Engine, error) {
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -38,11 +44,12 @@ func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, ha
 	router.Use(gin.Recovery(), middleware.RequestLogger(), middleware.Metrics())
 	router.Use(middleware.SecurityHeaders(cfg.IsProduction()))
 	router.Use(cors.New(cors.Config{
-		AllowOrigins:  cfg.CORSAllowedOrigins,
-		AllowMethods:  []string{"GET", "POST", "OPTIONS"},
-		AllowHeaders:  []string{"Authorization", "Content-Type", "Content-Encoding"},
-		ExposeHeaders: []string{"Retry-After"},
-		MaxAge:        12 * time.Hour,
+		AllowOrigins:    cfg.CORSAllowedOrigins,
+		AllowOriginFunc: registry.AllowsOrigin,
+		AllowMethods:    []string{"GET", "POST", "PUT", "OPTIONS"},
+		AllowHeaders:    []string{"Authorization", "Content-Type", "Content-Encoding"},
+		ExposeHeaders:   []string{"Retry-After"},
+		MaxAge:          12 * time.Hour,
 	}))
 
 	router.GET("/health", handlers.Health.Check)
@@ -53,12 +60,23 @@ func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, ha
 	api.GET("/products/:id/related", handlers.Shop.RelatedProducts)
 	api.GET("/categories", handlers.Shop.Categories)
 	api.GET("/store/settings", handlers.Shop.StoreSettings)
+	api.GET("/store/delivery-estimate", handlers.Shop.DeliveryEstimate)
+	api.POST("/store/assistant",
+		middleware.RateLimit(valkey, "assistant", assistantCallsPerMinute, middleware.ByIP),
+		handlers.Shop.Assistant)
+	api.GET("/saved-carts/:token", handlers.Shop.GetSavedCart)
+
+	requireSession := middleware.RequireRole(tokens, auth.RoleSession)
+	limitStore := middleware.RateLimit(valkey, "store", storeRequestsPerMinute, middleware.BySubject)
+	api.POST("/orders", requireSession, limitStore, handlers.Shop.PlaceOrder)
+	api.POST("/coupons/check", requireSession, limitStore, handlers.Shop.CheckCoupon)
+	api.POST("/saved-carts", requireSession, limitStore, handlers.Shop.SaveCart)
 
 	api.POST("/sessions",
 		middleware.RateLimit(valkey, "sessions", cfg.RateLimitSessionsPerMinute, middleware.ByIP),
 		handlers.Ingest.CreateSession)
 	api.POST("/events",
-		middleware.RequireRole(tokens, auth.RoleSession),
+		requireSession,
 		middleware.RateLimit(valkey, "events", cfg.RateLimitEventsPerMinute, middleware.BySubject),
 		middleware.LimitAndDecompress(),
 		handlers.Ingest.ReceiveEvents)
@@ -76,6 +94,14 @@ func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, ha
 	adminRoutes.GET("/sessions", requireAdmin, handlers.Admin.ListSessions)
 	adminRoutes.GET("/sessions/:id", requireAdmin, handlers.Admin.SessionDetail)
 	adminRoutes.GET("/model", requireAdmin, handlers.Admin.Model)
+	adminRoutes.GET("/sites", requireAdmin, handlers.Sites.List)
+	adminRoutes.POST("/sites", requireAdmin, handlers.Sites.Create)
+	adminRoutes.PUT("/sites/:id", requireAdmin, handlers.Sites.Update)
+	adminRoutes.POST("/sites/:id/webhook-secret", requireAdmin, handlers.Sites.RotateWebhookSecret)
+	adminRoutes.POST("/sites/:id/webhook-test", requireAdmin, handlers.Sites.TestWebhook)
+	adminRoutes.GET("/sites/:id/webhooks", requireAdmin, handlers.Sites.Webhooks)
+	adminRoutes.PUT("/sites/:id/products", requireAdmin, handlers.Sites.UploadProducts)
+	adminRoutes.GET("/sites/:id/learning", requireAdmin, handlers.Sites.Learning)
 
 	return router, nil
 }
