@@ -96,8 +96,13 @@ func decode(t *testing.T, data []byte, target any) {
 
 func createSession(t *testing.T) testSession {
 	t.Helper()
-	body := fmt.Sprintf(`{"anonymous_user_id":"anon_integration-%d"}`, time.Now().UnixNano())
-	status, data := request(t, http.MethodPost, "/api/v1/sessions", "", []byte(body), nil)
+	return createSiteSession(t, "", nil)
+}
+
+func createSiteSession(t *testing.T, siteKey string, headers map[string]string) testSession {
+	t.Helper()
+	body := fmt.Sprintf(`{"anonymous_user_id":"anon_integration-%d","site_key":%q}`, time.Now().UnixNano(), siteKey)
+	status, data := request(t, http.MethodPost, "/api/v1/sessions", "", []byte(body), headers)
 	if status != http.StatusCreated {
 		t.Fatalf("create session: status %d, body %s", status, data)
 	}
@@ -105,6 +110,23 @@ func createSession(t *testing.T) testSession {
 	var session testSession
 	decode(t, data, &session)
 	return session
+}
+
+func postJSON(t *testing.T, path, token string, payload any) (int, map[string]any) {
+	t.Helper()
+	return sendJSON(t, http.MethodPost, path, token, payload)
+}
+
+func sendJSON(t *testing.T, method, path, token string, payload any) (int, map[string]any) {
+	t.Helper()
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, data := request(t, method, path, token, body, nil)
+	result := map[string]any{}
+	json.Unmarshal(data, &result)
+	return status, result
 }
 
 func newEvent(session testSession, eventType string, fields map[string]any) map[string]any {

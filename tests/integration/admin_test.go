@@ -30,6 +30,9 @@ func TestAdminRoutesNeedAnAdminToken(t *testing.T) {
 		"/api/v1/admin/sessions/" + session.ID + "/live",
 		"/api/v1/admin/metrics",
 		"/api/v1/admin/model",
+		"/api/v1/admin/sites",
+		"/api/v1/admin/sites/demo/learning",
+		"/api/v1/admin/sites/demo/webhooks",
 	}
 
 	for _, route := range routes {
