@@ -9,10 +9,11 @@ from src.config import API_URL
 SELECTIONS = ["random", "bandit", "rules"]
 
 
-def prepare_site(api_url, site_id, selection):
+def prepare_site(api_url, site_id, selection, coupon_budget):
     http = admin_session(api_url)
     site = find_site(http, api_url, site_id)
-    save_settings(http, api_url, site, {**site["settings"], "selection": selection, "demo_mode": False})
+    coupon = {**site["settings"]["coupon"], "daily_budget": coupon_budget}
+    save_settings(http, api_url, site, {**site["settings"], "selection": selection, "demo_mode": False, "coupon": coupon})
     response = http.post(f"{api_url}/api/v1/admin/sites/{site_id}/learning/restart", timeout=10)
     response.raise_for_status()
     return site["site_key"]
@@ -23,7 +24,9 @@ def main():
     parser.add_argument("--selection", choices=SELECTIONS, required=True)
     parser.add_argument("--sessions", type=int, default=3000)
     parser.add_argument("--seed", type=int, required=True)
-    parser.add_argument("--delay", type=float, default=0.25)
+    parser.add_argument("--delay", type=float, default=0.2)
+    parser.add_argument("--coupon-budget", type=int, default=10_000_000,
+                        help="daily coupon budget during the run, so coupons stay available in every run")
     parser.add_argument("--site", default="demo")
     parser.add_argument("--api-url", default=API_URL)
     parser.add_argument("--log-file", type=Path, required=True)
@@ -31,7 +34,7 @@ def main():
 
     if args.log_file.exists():
         raise SystemExit(f"{args.log_file} already exists; each run needs its own log file.")
-    site_key = prepare_site(args.api_url, args.site, args.selection)
+    site_key = prepare_site(args.api_url, args.site, args.selection, args.coupon_budget)
     print(f"Site {args.site} now uses {args.selection} selection and learns from this run only.")
 
     started = time.time()

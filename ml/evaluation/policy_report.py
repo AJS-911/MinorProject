@@ -81,11 +81,35 @@ def uplift_table(run):
     return rows
 
 
-def learning_curve(run):
+def best_actions(run):
+    best = {}
+    for segment, group in shown_treated(run).groupby("segment"):
+        rates = group.groupby("type")["converted"].agg(["mean", "size"])
+        rates = rates[rates["size"] >= MIN_SHOWN]
+        if len(rates) >= 2:
+            best[segment] = rates["mean"].idxmax()
+    return best
+
+
+def best_action_share(part, best):
+    known = part[part["segment"].map(lambda segment: segment in best)]
+    offered = known[[best[segment] in eligible for segment, eligible in zip(known["segment"], known["eligible"])]]
+    if offered.empty:
+        return None
+    chosen = [best[segment] == action for segment, action in zip(offered["segment"], offered["type"])]
+    return round(sum(chosen) / len(chosen), 3)
+
+
+def learning_curve(run, best):
     treated = shown_treated(run)
     size = len(treated) // CURVE_PARTS
     parts = [treated.iloc[number * size:(number + 1) * size] for number in range(CURVE_PARTS)]
-    curve = {"conversion_by_part": [round(float(part["converted"].mean()), 4) for part in parts], "segments": {}}
+    curve = {
+        "conversion_by_part": [round(float(part["converted"].mean()), 4) for part in parts],
+        "best_action_from_random_run": best,
+        "best_action_share_by_part": [best_action_share(part, best) for part in parts],
+        "segments": {},
+    }
     for segment in sorted(treated["segment"].unique()):
         first = parts[0][parts[0]["segment"] == segment]["type"].value_counts(normalize=True)
         last = parts[-1][parts[-1]["segment"] == segment]["type"].value_counts(normalize=True)
@@ -177,7 +201,10 @@ def print_report(report):
         print(f"  {row['segment']:<16} {row['action']:<24} shown {row['shown']:>4}  bought {row['conversion']:.3f}"
               f"  holdout {row['holdout_conversion']}  lift {row['lift']} {row['lift_ci95']}")
 
-    print("\nBandit run: treated conversion by third:", report["bandit_learning"]["conversion_by_part"])
+    learning = report["bandit_learning"]
+    print("\nBandit run: treated conversion by third:", learning["conversion_by_part"])
+    print("Bandit run: share choosing the random run's best action (when offered), by third:",
+          learning["best_action_share_by_part"])
     print("\nOff-policy estimates from the random run:")
     for name, value in report["off_policy"].items():
         print(f"  {name}: {value}")
@@ -194,7 +221,7 @@ def main():
     report = {
         "runs": {name: online_result(run) for name, run in runs.items()},
         "uplift_random_run": uplift_table(runs["random"]),
-        "bandit_learning": learning_curve(runs["bandit"]),
+        "bandit_learning": learning_curve(runs["bandit"], best_actions(runs["random"])),
         "off_policy": off_policy(runs["random"], runs["bandit"]),
     }
     write_json(report, REPORT_FILE)
