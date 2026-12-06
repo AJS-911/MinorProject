@@ -18,7 +18,7 @@ def prepare_site(api_url, site_id, selection, coupon_budget, only_actions, keep_
     if only_actions:
         actions = {name: name in only_actions for name in actions}
     save_settings(http, api_url, site, {**settings, "selection": selection, "demo_mode": False, "coupon": coupon,
-                                        "actions": actions})
+                                        "actions": actions, "webhook_events": []})
     if not keep_learning:
         response = http.post(f"{api_url}/api/v1/admin/sites/{site_id}/learning/restart", timeout=10)
         response.raise_for_status()

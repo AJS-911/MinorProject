@@ -113,6 +113,17 @@ func TestPartnerSiteWithFeedSessionsAndSignedWebhooks(t *testing.T) {
 
 func deleteSite(t *testing.T, siteID string) {
 	t.Helper()
+	var failure error
+	for attempt := 0; attempt < 10; attempt++ {
+		if failure = deleteSiteRows(siteID); failure == nil {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Errorf("cleanup of site %s: %v", siteID, failure)
+}
+
+func deleteSiteRows(siteID string) error {
 	ctx := context.Background()
 	for _, query := range []string{
 		"DELETE FROM webhook_deliveries WHERE site_id = $1",
@@ -125,7 +136,8 @@ func deleteSite(t *testing.T, siteID string) {
 		"DELETE FROM sites WHERE site_id = $1",
 	} {
 		if _, err := database.Exec(ctx, query, siteID); err != nil {
-			t.Errorf("cleanup %q: %v", query, err)
+			return fmt.Errorf("%q: %w", query, err)
 		}
 	}
+	return nil
 }
