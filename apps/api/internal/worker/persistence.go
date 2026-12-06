@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 
+	"mira-stream/api/internal/events"
 	"mira-stream/api/internal/messaging"
 	"mira-stream/api/internal/metrics"
 	"mira-stream/api/internal/sites"
@@ -101,7 +102,7 @@ func (w *persistenceWorker) handleIntervention(msg *nats.Msg) {
 		}
 		return w.updateInterventionOutcome(ctx, message)
 	})
-	if message.Kind == messaging.InterventionCreated && !message.Holdout {
+	if message.Kind == messaging.InterventionCreated && !message.Holdout && message.Type != events.InterventionNone {
 		w.notify(context.Background(), message.SiteID, sites.WebhookInterventionDecided, map[string]any{
 			"intervention_id": message.InterventionID,
 			"session_id":      message.SessionID,

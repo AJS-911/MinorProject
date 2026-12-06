@@ -97,7 +97,7 @@ func (s *Service) decideIntervention(ctx context.Context, state *sessions.State,
 		CartValue:      state.CartValue,
 	})
 
-	if state.IsHoldout {
+	if state.IsHoldout || decision.Type == events.InterventionNone {
 		return nil
 	}
 	message, products := policy.BuildMessage(decision.Type, input, coupon)

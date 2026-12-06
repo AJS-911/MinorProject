@@ -105,6 +105,10 @@ func createSiteSession(t *testing.T, siteKey string, headers map[string]string) 
 	t.Helper()
 	body := fmt.Sprintf(`{"anonymous_user_id":"anon_integration-%d","site_key":%q}`, time.Now().UnixNano(), siteKey)
 	status, data := request(t, http.MethodPost, "/api/v1/sessions", "", []byte(body), headers)
+	for attempt := 0; status == http.StatusTooManyRequests && attempt < 15; attempt++ {
+		time.Sleep(5 * time.Second)
+		status, data = request(t, http.MethodPost, "/api/v1/sessions", "", []byte(body), headers)
+	}
 	if status != http.StatusCreated {
 		t.Fatalf("create session: status %d, body %s", status, data)
 	}

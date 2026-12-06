@@ -196,6 +196,7 @@ type ActionOutcome struct {
 	Clicked       int     `json:"clicked"`
 	Converted     int     `json:"converted"`
 	AvgPropensity float64 `json:"avg_propensity"`
+	ExpectedRate  float64 `json:"expected_rate" db:"-"`
 }
 
 type SegmentBaseline struct {

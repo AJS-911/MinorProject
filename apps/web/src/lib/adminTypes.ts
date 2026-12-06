@@ -256,6 +256,7 @@ export type ActionOutcome = {
   clicked: number;
   converted: number;
   avg_propensity: number;
+  expected_rate: number;
 };
 
 export type SegmentBaseline = {

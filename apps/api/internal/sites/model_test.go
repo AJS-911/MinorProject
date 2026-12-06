@@ -35,6 +35,9 @@ func TestDemoSettingsTurnEverythingOn(t *testing.T) {
 	if settings.Channel(events.InterventionHelpChat) != "host" || settings.Channel(events.InterventionCoupon) != "popup" {
 		t.Error("the demo store opens its own chat and shows every other action in the popup")
 	}
+	if settings.Channel(events.InterventionNone) != "none" {
+		t.Error("a decision to show nothing has no channel")
+	}
 	if !strings.Contains(settings.PayLater.Message, "₹3,000") {
 		t.Errorf("pay later message should name the minimum cart, got %q", settings.PayLater.Message)
 	}
@@ -44,7 +47,7 @@ func TestValidateRejectsBadSettings(t *testing.T) {
 	settings := DefaultSettings()
 	settings.Selection = "greedy"
 	settings.Actions["FREE_GIFT"] = true
-	settings.HostActions = []string{"POPUP"}
+	settings.HostActions = []string{"POPUP", events.InterventionNone}
 	settings.WebhookEvents = []string{"order.created"}
 	settings.Links.Product = "/item"
 	settings.Links.Cart = "javascript:alert(1)"
@@ -53,7 +56,7 @@ func TestValidateRejectsBadSettings(t *testing.T) {
 
 	problems := strings.Join(settings.Validate(), "; ")
 	for _, want := range []string{
-		"selection", "unknown action FREE_GIFT", "unknown host action POPUP", "unknown webhook event",
+		"selection", "unknown action FREE_GIFT", "unknown host action POPUP", "NONE shows nothing", "unknown webhook event",
 		"links.product must contain {id}", "links.cart must start with", "coupon.percent", "pay_later.message is required",
 	} {
 		if !strings.Contains(problems, want) {

@@ -138,10 +138,14 @@ func (s Settings) ActionEnabled(interventionType string) bool {
 }
 
 func (s Settings) Channel(interventionType string) string {
-	if slices.Contains(s.HostActions, interventionType) {
+	switch {
+	case interventionType == events.InterventionNone:
+		return "none"
+	case slices.Contains(s.HostActions, interventionType):
 		return "host"
+	default:
+		return "popup"
 	}
-	return "popup"
 }
 
 func (s Settings) Validate() []string {
@@ -155,7 +159,10 @@ func (s Settings) Validate() []string {
 		}
 	}
 	for _, interventionType := range s.HostActions {
-		if !events.IsInterventionType(interventionType) {
+		switch {
+		case interventionType == events.InterventionNone:
+			problems = append(problems, "NONE shows nothing, so it cannot be a host action")
+		case !events.IsInterventionType(interventionType):
 			problems = append(problems, "unknown host action "+interventionType)
 		}
 	}

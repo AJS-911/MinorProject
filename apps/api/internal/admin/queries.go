@@ -9,6 +9,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"mira-stream/api/internal/events"
+	"mira-stream/api/internal/policy"
 )
 
 var ErrSessionNotFound = errors.New("session not found")
@@ -100,8 +103,8 @@ func (q *Queries) interventionsByType(ctx context.Context, siteID string, since 
 			count(*) FILTER (WHERE i.clicked),
 			count(*) FILTER (WHERE i.dismissed)
 		FROM interventions i JOIN sessions s ON s.session_id = i.session_id
-		WHERE s.site_id = $2 AND i.created_at >= $1
-		GROUP BY i.type ORDER BY i.type`, since, siteID)
+		WHERE s.site_id = $2 AND i.created_at >= $1 AND i.type <> $3
+		GROUP BY i.type ORDER BY i.type`, since, siteID, events.InterventionNone)
 	if err != nil {
 		return nil, fmt.Errorf("interventions by type: %w", err)
 	}
@@ -291,19 +294,26 @@ func (q *Queries) Learning(ctx context.Context, siteID string, since time.Time) 
 
 	rows, err := q.db.Query(ctx, `
 		SELECT i.type, i.segment, count(*)::int,
-			(count(*) FILTER (WHERE i.shown))::int,
+			(count(*) FILTER (WHERE i.shown OR i.type = $3))::int,
 			(count(*) FILTER (WHERE i.clicked))::int,
-			(count(*) FILTER (WHERE i.shown AND s.status = 'converted'))::int,
+			(count(*) FILTER (WHERE (i.shown OR i.type = $3) AND s.status = 'converted'))::int,
 			avg(i.propensity)::float8
 		FROM interventions i JOIN sessions s ON s.session_id = i.session_id
 		WHERE s.site_id = $1 AND NOT i.holdout AND i.segment <> '' AND i.created_at >= $2
 		  AND s.status IN ('converted', 'abandoned')
-		GROUP BY 1, 2 ORDER BY 2, 1`, siteID, since)
+		GROUP BY 1, 2 ORDER BY 2, 1`, siteID, since, events.InterventionNone)
 	if err != nil {
 		return report, fmt.Errorf("action outcomes: %w", err)
 	}
 	if report.Actions, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ActionOutcome]); err != nil {
 		return report, fmt.Errorf("action outcomes: %w", err)
+	}
+	arms := policy.Arms{}
+	for _, action := range report.Actions {
+		arms[policy.ArmKey(action.Segment, action.Type)] = policy.Arm{Decisions: action.Shown, Conversions: action.Converted}
+	}
+	for i, action := range report.Actions {
+		report.Actions[i].ExpectedRate = arms.Expected(action.Segment, action.Type)
 	}
 
 	rows, err = q.db.Query(ctx, `

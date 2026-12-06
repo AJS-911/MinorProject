@@ -291,12 +291,13 @@ func TestBanditPrefersTheArmThatConverts(t *testing.T) {
 	in := input(withCart(activeState(), 1, 1700), risk(0.90))
 	in.Facts.CouponReady = true
 	in.Settings.Selection = sites.SelectionBandit
-	segment := "cart/high"
+	segment := "cart/direct"
 	in.Arms = Arms{
 		ArmKey(segment, events.InterventionCoupon):       {Decisions: 200, Conversions: 90},
 		ArmKey(segment, events.InterventionSaveCart):     {Decisions: 200, Conversions: 10},
 		ArmKey(segment, events.InterventionReminder):     {Decisions: 200, Conversions: 20},
 		ArmKey(segment, events.InterventionShippingInfo): {Decisions: 200, Conversions: 30},
+		ArmKey(segment, events.InterventionNone):         {Decisions: 200, Conversions: 40},
 	}
 	rng := seeded()
 
@@ -326,6 +327,64 @@ func TestBanditWithoutDataSpreadsTheChoice(t *testing.T) {
 	uniform := 1 / float64(len(decision.Eligible))
 	if decision.Propensity < uniform/2 || decision.Propensity > uniform*2 {
 		t.Fatalf("without data the propensity should be near %v, got %v", uniform, decision.Propensity)
+	}
+}
+
+func TestShowNothingIsAnOptionOnlyWhileLearning(t *testing.T) {
+	in := input(withCart(activeState(), 1, 700), risk(0.90))
+	if slices.Contains(Eligible(in, PriorityHigh), events.InterventionNone) {
+		t.Fatal("fixed rules always show their first action")
+	}
+
+	for _, selection := range []string{sites.SelectionRandom, sites.SelectionBandit} {
+		in.Settings.Selection = selection
+		eligible := Eligible(in, PriorityHigh)
+		if eligible[len(eligible)-1] != events.InterventionNone {
+			t.Fatalf("%s selection should be able to show nothing, got %v", selection, eligible)
+		}
+		in.State.InterventionTypes = []string{events.InterventionNone}
+		if again := Eligible(in, PriorityHigh); !slices.Contains(again, events.InterventionNone) {
+			t.Fatalf("showing nothing can be chosen again later in the session, got %v", again)
+		}
+		in.State.InterventionTypes = []string{}
+	}
+
+	in.Settings.Actions[events.InterventionNone] = false
+	if slices.Contains(Eligible(in, PriorityHigh), events.InterventionNone) {
+		t.Fatal("a site can switch showing nothing off")
+	}
+	in.Settings.Actions[events.InterventionNone] = true
+	if eligible := Eligible(input(activeState(), risk(0.5)), PriorityLow); len(eligible) != 0 {
+		t.Fatalf("showing nothing is only offered next to a real action, got %v", eligible)
+	}
+}
+
+func TestBanditStartsANewSituationFromTheActionsOverallRate(t *testing.T) {
+	arms := Arms{
+		ArmKey("cart/direct", events.InterventionCoupon):     {Decisions: 400, Conversions: 200},
+		ArmKey("checkout/direct", events.InterventionCoupon): {Decisions: 100, Conversions: 50},
+		ArmKey("cart/direct", events.InterventionReminder):   {Decisions: 500, Conversions: 50},
+	}
+
+	if got := arms.Expected("cart/comparing", events.InterventionCoupon); got < 0.49 || got > 0.51 {
+		t.Fatalf("an unseen situation should start near the coupon's overall 50%%, got %v", got)
+	}
+	if got := arms.Expected("cart/comparing", events.InterventionReminder); got < 0.15 || got > 0.17 {
+		t.Fatalf("an unseen situation should start near the reminder's overall 10%%, got %v", got)
+	}
+	if got := arms.Expected("cart/comparing", events.InterventionTrust); got < 0.32 || got > 0.34 {
+		t.Fatalf("an action without data anywhere should start near the site's overall 30%%, got %v", got)
+	}
+	if got := arms.Expected("cart/direct", events.InterventionReminder); got < 0.10 || got > 0.12 {
+		t.Fatalf("a situation's own data should dominate, got %v", got)
+	}
+	if got := (Arms{}).Expected("cart/direct", events.InterventionCoupon); got != 0.5 {
+		t.Fatalf("without any data the estimate should be 0.5, got %v", got)
+	}
+
+	few := Arms{ArmKey("cart/direct", events.InterventionCoupon): {Decisions: 2, Conversions: 2}}
+	if got := few.Expected("checkout/direct", events.InterventionCoupon); got > 0.76 {
+		t.Fatalf("two decisions must not count as ten, got %v", got)
 	}
 }
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { NumberField, Section, TextField } from "./fields";
-import { actionDetails } from "@/lib/actions";
+import { NO_ACTION, actionDetails } from "@/lib/actions";
 import { adminSend } from "@/lib/adminAuth";
 import type { CatalogEntry, Selection, Site, SiteSettings } from "@/lib/adminTypes";
 
@@ -137,12 +137,14 @@ export default function SiteSettingsForm({ site, catalog, onSaved }: SiteSetting
                 </td>
                 <td className="py-2 pr-4">{entry.minimum_priority}</td>
                 <td className="py-2 pr-4">
-                  <input
-                    type="checkbox"
-                    aria-label={`${entry.type} is shown by the page`}
-                    checked={settings.host_actions.includes(entry.type)}
-                    onChange={(event) => update({ host_actions: toggle(settings.host_actions, entry.type, event.target.checked) })}
-                  />
+                  {entry.type !== NO_ACTION && (
+                    <input
+                      type="checkbox"
+                      aria-label={`${entry.type} is shown by the page`}
+                      checked={settings.host_actions.includes(entry.type)}
+                      onChange={(event) => update({ host_actions: toggle(settings.host_actions, entry.type, event.target.checked) })}
+                    />
+                  )}
                 </td>
               </tr>
             ))}

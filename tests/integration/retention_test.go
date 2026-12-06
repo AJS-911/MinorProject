@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -55,11 +56,79 @@ func TestExitIntentLogsTheDecision(t *testing.T) {
 			intervention["intervention_id"]).Scan(&trigger, &eligible, &propensity, &selection, &segment)
 		return err == nil
 	})
-	if trigger != "EXIT_INTENT" || segment != "cart/high" || !slices.Contains(eligible, intervention["type"].(string)) {
+	if trigger != "EXIT_INTENT" || segment != "cart/direct" || !slices.Contains(eligible, intervention["type"].(string)) {
 		t.Fatalf("decision log: trigger %s, segment %s, eligible %v, type %v", trigger, segment, eligible, intervention["type"])
 	}
 	if propensity <= 0 || propensity > 1 || selection == "" {
 		t.Fatalf("decision log: propensity %v, selection %q", propensity, selection)
+	}
+}
+
+func TestRandomTestCanChooseToShowNothing(t *testing.T) {
+	token := adminToken(t)
+	name := fmt.Sprintf("IT Nothing %d", time.Now().UnixNano()%1000000)
+	origin := "http://nothing.localhost:4000"
+	status, site := postJSON(t, "/api/v1/admin/sites", token, map[string]any{"name": name, "allowed_origins": []string{origin}})
+	if status != http.StatusCreated {
+		t.Fatalf("create site: status %d, %v", status, site)
+	}
+	siteID, siteKey := site["site_id"].(string), site["site_key"].(string)
+	t.Cleanup(func() { deleteSite(t, siteID) })
+
+	settings := site["settings"].(map[string]any)
+	actions := settings["actions"].(map[string]any)
+	for action := range actions {
+		actions[action] = action == "REMINDER" || action == "NONE"
+	}
+	settings["selection"] = "random"
+	update := map[string]any{"name": name, "allowed_origins": []string{origin}, "settings": settings}
+	if status, updated := sendJSON(t, http.MethodPut, "/api/v1/admin/sites/"+siteID, token, update); status != http.StatusOK {
+		t.Fatalf("update site: status %d, %v", status, updated)
+	}
+
+	reminders, nothing := 0, 0
+	for attempt := 0; attempt < 12 && (reminders == 0 || nothing == 0); attempt++ {
+		session := createSiteSession(t, siteKey, map[string]string{"Origin": origin})
+		status, result := sendEvents(t, session,
+			newEvent(session, "SESSION_START", nil),
+			newEvent(session, "PAGE_VIEW", nil),
+			newEvent(session, "PRODUCT_VIEW", map[string]any{"product_id": "p1", "page": "/product/p1"}),
+			cartEvent(session, "ADD_TO_CART", "p1", 1, 900),
+			newEvent(session, "PAGE_VIEW", map[string]any{"page": "/cart"}),
+			newEvent(session, "EXIT_INTENT", map[string]any{"page": "/cart", "metadata": map[string]any{"signal": "pointer"}}),
+		)
+		if status != http.StatusOK {
+			t.Fatalf("status %d, result %v", status, result)
+		}
+		if intervention, ok := result["intervention"].(map[string]any); ok {
+			if intervention["type"] != "REMINDER" {
+				t.Fatalf("only the reminder can reach the page, got %v", intervention)
+			}
+			reminders++
+			continue
+		}
+
+		var interventionType, channel, selection string
+		var eligible []string
+		var propensity float64
+		var holdout bool
+		waitFor(t, 5*time.Second, "the logged decision", func() bool {
+			err := database.QueryRow(context.Background(), `
+				SELECT type, channel, selection, eligible, propensity, holdout FROM interventions WHERE session_id = $1`,
+				session.ID).Scan(&interventionType, &channel, &selection, &eligible, &propensity, &holdout)
+			return err == nil
+		})
+		if holdout {
+			continue
+		}
+		if interventionType != "NONE" || channel != "none" || selection != "random" || propensity != 0.5 ||
+			!slices.Equal(eligible, []string{"REMINDER", "NONE"}) {
+			t.Fatalf("decision log: type %s, channel %s, selection %s, eligible %v, p %v", interventionType, channel, selection, eligible, propensity)
+		}
+		nothing++
+	}
+	if reminders == 0 || nothing == 0 {
+		t.Fatalf("a random test should both show the reminder and show nothing, got %d and %d", reminders, nothing)
 	}
 }
 

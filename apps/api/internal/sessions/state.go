@@ -13,6 +13,8 @@ const (
 
 	maxViewedProducts = 50
 	maxCartProducts   = 50
+	comparingViews    = 6
+	comparingSearches = 2
 )
 
 type State struct {
@@ -154,6 +156,17 @@ func (s *State) Stage() string {
 		return "cart"
 	default:
 		return "browse"
+	}
+}
+
+func (s *State) Behaviour() string {
+	switch {
+	case s.ProductsViewed >= comparingViews || s.SearchCount >= comparingSearches:
+		return "comparing"
+	case s.IdleCount > 0 || s.CartRemovals > 0 || s.CheckoutExits > 0:
+		return "hesitating"
+	default:
+		return "direct"
 	}
 }
 

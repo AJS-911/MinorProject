@@ -121,3 +121,40 @@ func TestViewedProductsAreCapped(t *testing.T) {
 		t.Fatalf("oldest products should be dropped, got first=%s viewed=%d", state.ViewedProductIDs[0], state.ProductsViewed)
 	}
 }
+
+func TestBehaviourSummarisesHowTheShopperActs(t *testing.T) {
+	direct := NewState("sess_1", "anon_1")
+	direct.Apply(productView("101", 1))
+	direct.Apply(cartEvent(events.AddToCart, 2, 1, 700))
+
+	hesitating := NewState("sess_2", "anon_2")
+	hesitating.Apply(productView("101", 1))
+	hesitating.Apply(event(events.Idle, 40))
+
+	comparing := NewState("sess_3", "anon_3")
+	for i := 1; i <= comparingViews; i++ {
+		comparing.Apply(productView(fmt.Sprint(i), i))
+	}
+	comparing.Apply(event(events.Idle, 60))
+
+	searching := NewState("sess_4", "anon_4")
+	searching.Apply(event(events.Search, 1))
+	searching.Apply(event(events.Search, 2))
+
+	leftCheckout := NewState("sess_5", "anon_5")
+	leftCheckout.Apply(cartEvent(events.AddToCart, 1, 1, 700))
+	leftCheckout.Apply(event(events.CheckoutStart, 2))
+	leftCheckout.Apply(event(events.CheckoutExit, 3))
+	leftCheckout.Apply(event(events.ExitIntent, 4))
+
+	for state, want := range map[*State]string{
+		direct: "direct", hesitating: "hesitating", comparing: "comparing", searching: "comparing", leftCheckout: "hesitating",
+	} {
+		if got := state.Behaviour(); got != want {
+			t.Errorf("%s: behaviour is %s, want %s", state.SessionID, got, want)
+		}
+	}
+	if direct.Stage()+"/"+direct.Behaviour() != "cart/direct" {
+		t.Errorf("unexpected situation %s/%s", direct.Stage(), direct.Behaviour())
+	}
+}

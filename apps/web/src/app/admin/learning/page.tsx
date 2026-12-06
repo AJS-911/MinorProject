@@ -5,7 +5,7 @@ import { useState } from "react";
 import Panel from "@/components/admin/Panel";
 import ErrorMessage from "@/components/common/ErrorMessage";
 import Loading from "@/components/common/Loading";
-import { actionLabel } from "@/lib/actions";
+import { NO_ACTION, actionLabel } from "@/lib/actions";
 import { adminFetch, adminSend } from "@/lib/adminAuth";
 import { useAdminSite } from "@/lib/adminSite";
 import type { ActionOutcome, LearningReport, SegmentBaseline } from "@/lib/adminTypes";
@@ -24,9 +24,15 @@ const stageNames: Record<string, string> = {
   checkout: "At checkout",
 };
 
+const behaviourNames: Record<string, string> = {
+  comparing: "comparing products",
+  hesitating: "hesitating",
+  direct: "going straight ahead",
+};
+
 function segmentName(segment: string) {
-  const [stage, priority] = segment.split("/");
-  return `${stageNames[stage] ?? stage}, ${priority} risk`;
+  const [stage, detail] = segment.split("/");
+  return `${stageNames[stage] ?? stage}, ${behaviourNames[detail] ?? `${detail} risk`}`;
 }
 
 function share(part: number, total: number) {
@@ -83,12 +89,24 @@ export default function AdminLearningPage() {
         {restartError && <p className="mt-2 text-sm text-red-600">{restartError}</p>}
       </div>
 
-      <p className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600">
-        <strong>Bought after</strong> is the share of shown interventions whose session ended with a purchase.{" "}
-        <strong>Holdout</strong> is the same share for decisions that were logged but not shown, in the same situation.
-        The difference estimates what the action added. The learning mode uses the expected rate, (bought + 1) / (shown + 2),
-        and the logged probability p lets the evaluation scripts replay other policies on this data.
-      </p>
+      <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600">
+        <p>
+          A situation is where the shopper is and how they act: <strong>comparing</strong> means 6 or more product views
+          or 2 searches, <strong>hesitating</strong> means a pause, a removed item or a checkout they left, and{" "}
+          <strong>going straight ahead</strong> means neither.
+        </p>
+        <p>
+          <strong>Bought after</strong> is the share of shown interventions whose session ended with a purchase. For{" "}
+          <strong>Show nothing</strong> it is the share after a decision to show nothing. <strong>Holdout</strong> is the
+          same share for decisions that were logged but not shown, in the same situation. The difference estimates what
+          the action added.
+        </p>
+        <p>
+          The learning mode chooses with the <strong>expected rate</strong>: this situation&apos;s results, starting from
+          the action&apos;s rate across all situations, which counts as up to 10 decisions. The logged probability p lets
+          the evaluation scripts replay other policies on this data.
+        </p>
+      </div>
 
       {segments.size === 0 && (
         <Panel title="No data yet">
@@ -136,12 +154,12 @@ function SegmentTable({ actions, baseline }: { actions: ActionOutcome[]; baselin
               <tr key={action.type}>
                 <td className="py-2 pr-4 font-medium">{actionLabel(action.type)}</td>
                 <td className="py-2 pr-4">{action.shown}</td>
-                <td className="py-2 pr-4">{formatPercent(share(action.clicked, action.shown))}</td>
+                <td className="py-2 pr-4">{action.type === NO_ACTION ? "-" : formatPercent(share(action.clicked, action.shown))}</td>
                 <td className="py-2 pr-4">{formatPercent(rate)}</td>
                 <td className={`py-2 pr-4 ${lift === null ? "text-gray-400" : lift >= 0 ? "text-green-700" : "text-red-600"}`}>
                   {lift === null ? "-" : `${lift >= 0 ? "+" : ""}${(lift * 100).toFixed(1)} pts`}
                 </td>
-                <td className="py-2 pr-4">{formatPercent((action.converted + 1) / (action.shown + 2))}</td>
+                <td className="py-2 pr-4">{formatPercent(action.expected_rate)}</td>
                 <td className="py-2 pr-4">{action.avg_propensity.toFixed(2)}</td>
               </tr>
             );

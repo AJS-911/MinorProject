@@ -41,13 +41,14 @@ const (
 	InterventionHelpChat       = "HELP_CHAT"
 	InterventionSaveCart       = "SAVE_CART"
 	InterventionPayLater       = "PAY_LATER"
+	InterventionNone           = "NONE"
 )
 
 var InterventionTypes = []string{
 	InterventionHelpChat, InterventionCoupon, InterventionSaveCart, InterventionAssistance, InterventionTrust,
 	InterventionCheaper, InterventionLowStock, InterventionPayLater, InterventionFreeShipping,
 	InterventionShippingInfo, InterventionDelivery, InterventionSocialProof, InterventionRecommendation,
-	InterventionReminder,
+	InterventionReminder, InterventionNone,
 }
 
 type Event struct {

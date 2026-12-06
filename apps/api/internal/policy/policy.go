@@ -155,11 +155,11 @@ type CatalogEntry struct {
 }
 
 func Catalog() []CatalogEntry {
-	entries := make([]CatalogEntry, len(actions))
-	for i, option := range actions {
-		entries[i] = CatalogEntry{Type: option.kind, MinimumPriority: option.band}
+	entries := make([]CatalogEntry, 0, len(actions)+1)
+	for _, option := range actions {
+		entries = append(entries, CatalogEntry{Type: option.kind, MinimumPriority: option.band})
 	}
-	return entries
+	return append(entries, CatalogEntry{Type: events.InterventionNone, MinimumPriority: PriorityLow})
 }
 
 func Decide(in Input, cfg Config, rng *rand.Rand) Decision {
@@ -207,7 +207,7 @@ func Choose(in Input, priority, reason string, rng *rand.Rand) Decision {
 		return Decision{Reason: "nothing actionable"}
 	}
 
-	segment := in.State.Stage() + "/" + priority
+	segment := in.State.Stage() + "/" + in.State.Behaviour()
 	chosen, propensity := choose(in.Settings.Selection, eligible, segment, in.Arms, rng)
 	return Decision{
 		Intervene:  true,
@@ -229,6 +229,9 @@ func Eligible(in Input, priority string) []string {
 		if usable && option.applies(in) {
 			eligible = append(eligible, option.kind)
 		}
+	}
+	if len(eligible) > 0 && in.Settings.Selection != sites.SelectionRules && in.Settings.ActionEnabled(events.InterventionNone) {
+		eligible = append(eligible, events.InterventionNone)
 	}
 	return eligible
 }

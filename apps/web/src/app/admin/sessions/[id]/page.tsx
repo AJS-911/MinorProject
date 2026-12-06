@@ -10,12 +10,19 @@ import ErrorMessage from "@/components/common/ErrorMessage";
 import Loading from "@/components/common/Loading";
 import { adminFetch } from "@/lib/adminAuth";
 import type { InterventionRecord, LiveSession, SessionDetail } from "@/lib/adminTypes";
-import { actionLabel } from "@/lib/actions";
+import { NO_ACTION, actionLabel } from "@/lib/actions";
 import { formatDateTime, formatPrice } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
+const channelNames: Record<string, string> = {
+  host: "shown by the store page",
+  popup: "MIRA popup",
+  none: "nothing shown, to learn",
+};
+
 function outcomeText(intervention: InterventionRecord) {
   if (intervention.holdout) return "held out (not shown)";
+  if (intervention.type === NO_ACTION) return "nothing shown";
   if (intervention.clicked) return "clicked";
   if (intervention.dismissed) return "dismissed";
   if (intervention.shown) return "shown";
@@ -94,7 +101,7 @@ export default function AdminSessionDetailPage() {
                   <td className="py-2 pr-4">
                     {actionLabel(intervention.type)}
                     <span className="block text-xs text-gray-400">
-                      {intervention.channel === "host" ? "shown by the store page" : "MIRA popup"}
+                      {channelNames[intervention.channel] ?? intervention.channel}
                       {intervention.coupon_code && ` · ${intervention.coupon_code}${intervention.coupon_redeemed ? " (used)" : ""}`}
                     </span>
                   </td>

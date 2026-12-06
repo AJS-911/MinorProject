@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"mira-stream/api/internal/events"
 	"mira-stream/api/internal/policy"
 )
 
@@ -17,7 +18,7 @@ const outcomesQuery = `
 	FROM interventions i
 	JOIN sessions s ON s.session_id = i.session_id
 	JOIN sites st ON st.site_id = s.site_id
-	WHERE NOT i.holdout AND i.shown AND i.segment <> '' AND s.status IN ('converted', 'abandoned')
+	WHERE NOT i.holdout AND (i.shown OR i.type = $2) AND i.segment <> '' AND s.status IN ('converted', 'abandoned')
 	  AND i.created_at < now() - make_interval(secs => $1)
 	  AND i.created_at >= coalesce(nullif(st.settings->>'learning_since', '')::timestamptz, '-infinity'::timestamptz)
 	GROUP BY 1, 2, 3`
@@ -34,7 +35,7 @@ func NewStats(db *pgxpool.Pool, delay time.Duration) *Stats {
 }
 
 func (s *Stats) Refresh(ctx context.Context) error {
-	rows, err := s.db.Query(ctx, outcomesQuery, s.delay.Seconds())
+	rows, err := s.db.Query(ctx, outcomesQuery, s.delay.Seconds(), events.InterventionNone)
 	if err != nil {
 		return err
 	}

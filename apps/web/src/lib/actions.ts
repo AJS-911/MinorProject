@@ -1,3 +1,5 @@
+export const NO_ACTION = "NONE";
+
 export const actionDetails: Record<string, { label: string; description: string }> = {
   HELP_CHAT: { label: "Help chat", description: "Opens a chat that offers to answer questions. Used at checkout." },
   COUPON: { label: "Coupon", description: "Gives a single-use discount code, within the daily coupon budget." },
@@ -13,6 +15,10 @@ export const actionDetails: Record<string, { label: string; description: string 
   SOCIAL_PROOF: { label: "Popular product", description: "Says how many carts a product was added to this week (3 or more)." },
   RECOMMENDATION: { label: "Recommendations", description: "Links to products similar to the one viewed last." },
   REMINDER: { label: "Cart reminder", description: "Reminds the shopper that items are still in the cart." },
+  NONE: {
+    label: "Show nothing",
+    description: "Lets a random test or the learning mode show nothing, so it learns where a popup does more harm than good. Fixed rules never use it.",
+  },
 };
 
 export function actionLabel(type: string): string {
