@@ -121,6 +121,7 @@ func deleteSite(t *testing.T, siteID string) {
 		"DELETE FROM interventions WHERE session_id IN (SELECT session_id FROM sessions WHERE site_id = $1)",
 		"DELETE FROM sessions WHERE site_id = $1",
 		"DELETE FROM products WHERE site_id = $1",
+		"DELETE FROM model_versions WHERE site_id = $1",
 		"DELETE FROM sites WHERE site_id = $1",
 	} {
 		if _, err := database.Exec(ctx, query, siteID); err != nil {

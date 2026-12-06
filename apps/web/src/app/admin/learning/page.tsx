@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import Panel from "@/components/admin/Panel";
 import ErrorMessage from "@/components/common/ErrorMessage";
 import Loading from "@/components/common/Loading";
 import { actionLabel } from "@/lib/actions";
-import { adminFetch } from "@/lib/adminAuth";
+import { adminFetch, adminSend } from "@/lib/adminAuth";
 import { useAdminSite } from "@/lib/adminSite";
 import type { ActionOutcome, LearningReport, SegmentBaseline } from "@/lib/adminTypes";
-import { formatPercent } from "@/lib/format";
+import { formatDateTime, formatPercent } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 const selectionNames = {
@@ -46,6 +47,17 @@ export default function AdminLearningPage() {
     fetcher: adminFetch,
     refreshMs: 15000,
   });
+  const [restartError, setRestartError] = useState("");
+
+  async function restart() {
+    try {
+      await adminSend("POST", `/api/v1/admin/sites/${siteId}/learning/restart`);
+      setRestartError("");
+      reload();
+    } catch (err) {
+      setRestartError(err instanceof Error ? err.message : "Could not restart learning");
+    }
+  }
 
   if (loading) return <Loading />;
   if (error) return <ErrorMessage message={error} onRetry={reload} />;
@@ -63,8 +75,12 @@ export default function AdminLearningPage() {
           <Link href="/admin/settings" className="text-indigo-600 hover:underline">
             Change it in Settings
           </Link>
-          . Finished sessions from the last 30 days.
+          . Finished sessions since {formatDateTime(report.since)}.
         </p>
+        <button onClick={restart} className="mt-3 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm hover:bg-gray-50">
+          Start learning again from now
+        </button>
+        {restartError && <p className="mt-2 text-sm text-red-600">{restartError}</p>}
       </div>
 
       <p className="rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-600">

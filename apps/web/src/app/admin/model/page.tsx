@@ -3,22 +3,25 @@
 import ConfusionMatrix from "@/components/admin/ConfusionMatrix";
 import ModelMetricsTable from "@/components/admin/ModelMetricsTable";
 import Panel from "@/components/admin/Panel";
+import SiteModelsPanel from "@/components/admin/SiteModelsPanel";
 import StatCard from "@/components/admin/StatCard";
 import ErrorMessage from "@/components/common/ErrorMessage";
 import Loading from "@/components/common/Loading";
 import { adminFetch } from "@/lib/adminAuth";
+import { useAdminSite } from "@/lib/adminSite";
 import type { ModelInfo } from "@/lib/adminTypes";
 import { formatDateTime, formatPercent, formatPrice } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 export default function AdminModelPage() {
-  const { data: info, loading, error, reload } = useApi<ModelInfo>("/api/v1/admin/model", { fetcher: adminFetch });
+  const siteId = useAdminSite();
+  const { data: info, loading, error, reload } = useApi<ModelInfo>(`/api/v1/admin/model?site=${siteId}`, { fetcher: adminFetch });
 
   if (loading) return <Loading />;
   if (error) return <ErrorMessage message={error} onRetry={reload} />;
   if (!info) return null;
 
-  const active = info.versions.find((version) => version.is_active);
+  const active = info.versions.find((version) => version.is_active && version.site_id === "");
   const { policy } = info;
   const policyRows = [
     { label: "Risk bands (low / medium / high)", value: `${policy.risk_low_threshold} / ${policy.risk_medium_threshold} / ${policy.risk_high_threshold}` },
@@ -32,6 +35,10 @@ export default function AdminModelPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Model</h1>
+
+      <SiteModelsPanel siteId={siteId} info={info} onChanged={reload} />
+
+      <h2 className="pt-4 text-xl font-semibold">Base model (used by every site without its own model)</h2>
 
       {!active && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -97,7 +104,7 @@ export default function AdminModelPage() {
         </Panel>
         <Panel title="Version history">
           <ul className="divide-y divide-gray-100 text-sm">
-            {info.versions.map((version) => (
+            {info.versions.filter((version) => version.site_id === "").map((version) => (
               <li key={version.version} className="flex justify-between py-2">
                 <span className="font-mono">{version.version}</span>
                 <span className="text-gray-500">

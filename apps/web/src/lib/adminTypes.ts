@@ -179,12 +179,32 @@ export type ModelVersion = {
   training_rows: number;
   is_active: boolean;
   registered_at: string;
+  site_id: string;
+  base_version: string;
+  calibration: { a: number; b: number } | null;
+  thresholds: { low: number; medium: number; high: number } | null;
+};
+
+export type ModelServing = {
+  active: string;
+  challenger: string;
+  challenger_percent: number;
+};
+
+export type ModelRollout = {
+  model: string;
+  sessions: number;
+  converted: number;
+  abandoned: number;
+  mean_risk: number;
 };
 
 export type ModelInfo = {
   mode: string;
   versions: ModelVersion[];
   policy: PolicySettings;
+  serving: ModelServing;
+  rollout: ModelRollout[];
 };
 
 export type Selection = "rules" | "random" | "bandit";
@@ -246,6 +266,7 @@ export type SegmentBaseline = {
 
 export type LearningReport = {
   selection: Selection;
+  since: string;
   actions: ActionOutcome[];
   baselines: SegmentBaseline[];
 };
