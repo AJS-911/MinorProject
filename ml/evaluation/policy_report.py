@@ -26,7 +26,7 @@ SESSIONS_QUERY = (
     "FROM sessions s WHERE s.session_id = ANY(%s)"
 )
 DECISIONS_QUERY = (
-    "SELECT session_id, created_at, type, priority, segment, eligible, propensity, holdout, shown "
+    "SELECT session_id, created_at, type, priority, segment, eligible, propensity, holdout, shown, risk_score, trigger_event "
     "FROM interventions WHERE session_id = ANY(%s) AND segment <> '' ORDER BY created_at"
 )
 

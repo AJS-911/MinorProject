@@ -268,8 +268,11 @@ export type ComparedAction = {
   type: string;
   decisions: number;
   rate: number;
+  expected_rate: number;
   rules_decisions: number;
   rules_rate: number;
+  rules_expected_rate: number;
+  gain: number;
   chance: number;
 };
 

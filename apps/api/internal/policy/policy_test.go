@@ -289,7 +289,11 @@ func TestRandomSelectionLogsUniformPropensity(t *testing.T) {
 }
 
 func evidence(decisions, converted int) Evidence {
-	return Evidence{Decisions: decisions, Size: float64(decisions), Purchases: float64(converted)}
+	return Evidence{Decisions: decisions, Size: float64(decisions), Purchases: float64(converted), Squares: float64(converted)}
+}
+
+func weighted(decisions int, weight, weightSquares, purchases float64) Evidence {
+	return Sums{Decisions: decisions, Weight: weight, WeightSquares: weightSquares, Purchases: purchases, Squares: purchases}.Evidence()
 }
 
 func TestLearningWithoutEvidenceFollowsTheRules(t *testing.T) {
@@ -372,8 +376,8 @@ func TestMoreAlternativesNeedMoreCertainty(t *testing.T) {
 }
 
 func TestFewHeavilyWeightedDecisionsCountAsFewDecisions(t *testing.T) {
-	even := Comparison{Rules: evidence(400, 120), Alternative: Weighted(100, 100, 40, 100)}
-	uneven := Comparison{Rules: evidence(400, 120), Alternative: Weighted(100, 100, 40, 1000)}
+	even := Comparison{Rules: evidence(400, 120), Alternative: weighted(100, 100, 100, 40)}
+	uneven := Comparison{Rules: evidence(400, 120), Alternative: weighted(100, 100, 1000, 40)}
 
 	if even.Chance() < 0.95 {
 		t.Fatalf("100 evenly weighted decisions should show the difference, got %v", even.Chance())
@@ -390,13 +394,13 @@ func TestFewHeavilyWeightedDecisionsCountAsFewDecisions(t *testing.T) {
 }
 
 func TestARandomTestIsNotDrownedOutByRareTries(t *testing.T) {
-	randomTest := Weighted(300, 2400, 960, 19200)
-	rareTries := Weighted(10, 1600, 160, 256000)
+	randomTest := weighted(300, 2400, 19200, 960)
+	rareTries := weighted(10, 1600, 256000, 160)
 	pooled := randomTest.Plus(rareTries)
 	if pooled.Decisions != 310 || math.Abs(pooled.Size-310) > 1e-9 || math.Abs(pooled.Rate()-121.0/310) > 1e-9 {
 		t.Fatalf("300 decisions at 40%% and 10 at 10%% should pool to 310 at 39%%, got %+v (rate %v)", pooled, pooled.Rate())
 	}
-	if empty := Weighted(0, 0, 0, 0); empty.Size != 0 || empty.Rate() != 0 {
+	if empty := (Sums{}).Evidence(); empty.Size != 0 || empty.Rate() != 0 {
 		t.Fatalf("no decisions should be no evidence, got %+v", empty)
 	}
 }
@@ -417,16 +421,48 @@ func TestAlternativesStartAsGoodAsTheRulesChoice(t *testing.T) {
 	}
 }
 
+func TestPurchasesCountAgainstWhatWasExpected(t *testing.T) {
+	asExpected := Comparison{
+		Rules:       Evidence{Decisions: 300, Size: 300, Purchases: 60, Expected: 60, Squares: 48},
+		Alternative: Evidence{Decisions: 300, Size: 300, Purchases: 90, Expected: 90, Squares: 63},
+	}
+	if raw := (Comparison{Rules: evidence(300, 60), Alternative: evidence(300, 90)}).Chance(); raw < 0.99 {
+		t.Fatalf("without expectations 30%% against 20%% looks clear, got %v", raw)
+	}
+	if chance := asExpected.Chance(); math.Abs(chance-0.5) > 1e-9 || asExpected.Gain() != 0 {
+		t.Fatalf("shoppers who bought just as expected show no difference, got %v", chance)
+	}
+
+	unexplained := Comparison{Rules: evidence(200, 60), Alternative: evidence(200, 75)}
+	explained := Comparison{
+		Rules:       Evidence{Decisions: 200, Size: 200, Purchases: 60, Expected: 60, Squares: 20},
+		Alternative: Evidence{Decisions: 200, Size: 200, Purchases: 75, Expected: 60, Squares: 22},
+	}
+	if chance := explained.Chance(); math.Abs(chance-0.9890938621346113) > 1e-9 {
+		t.Fatalf("the chance should match the offline replay (ml/evaluation/policy_replay.py), got %v", chance)
+	}
+	if unexplained.Chance() >= 0.95 || explained.Chance() < 0.95 {
+		t.Fatalf("15 extra purchases should become clear once expectations explain the noise, got %v and %v",
+			unexplained.Chance(), explained.Chance())
+	}
+	if math.Abs(explained.Gain()-unexplained.Gain()) > 1e-9 {
+		t.Fatalf("both should estimate the same gain, got %v and %v", explained.Gain(), unexplained.Gain())
+	}
+}
+
 func TestSituationsShowTheEvidenceBehindEachChoice(t *testing.T) {
 	comparisons := Comparisons{
 		{Segment: "cart/direct", Rules: events.InterventionCoupon, Alternative: events.InterventionShippingInfo}: {
-			Rules: evidence(300, 60), Alternative: evidence(300, 120),
+			Rules: evidence(300, 60), Alternative: evidence(300, 120), RulesChoice: true,
+		},
+		{Segment: "cart/direct", Rules: events.InterventionShippingInfo, Alternative: events.InterventionCoupon}: {
+			Rules: evidence(300, 120), Alternative: evidence(300, 60),
 		},
 		{Segment: "cart/direct", Rules: events.InterventionCoupon, Alternative: events.InterventionNone}: {
-			Rules: evidence(310, 62), Alternative: evidence(20, 4),
+			Rules: evidence(310, 62), Alternative: evidence(20, 4), RulesChoice: true,
 		},
 		{Segment: "browse/comparing", Rules: events.InterventionAssistance, Alternative: events.InterventionNone}: {
-			Rules: evidence(50, 10), Alternative: evidence(5, 1),
+			Rules: evidence(50, 10), Alternative: evidence(5, 1), RulesChoice: true,
 		},
 	}
 
@@ -445,7 +481,7 @@ func TestSituationsShowTheEvidenceBehindEachChoice(t *testing.T) {
 	if nothing.Type != events.InterventionNone || nothing.Decisions != 20 || nothing.RulesDecisions != 310 || nothing.Rate != 0.2 {
 		t.Fatalf("unexpected evidence for showing nothing %+v", nothing)
 	}
-	if shipping.Rate != 0.4 || shipping.RulesRate != 0.2 || shipping.Chance < 0.99 {
+	if shipping.Rate != 0.4 || shipping.RulesRate != 0.2 || shipping.Chance < 0.99 || math.Abs(shipping.Gain-0.2) > 0.01 {
 		t.Fatalf("unexpected evidence for shipping information %+v", shipping)
 	}
 	if empty := (Comparisons(nil)).Situations(); empty == nil || len(empty) != 0 {

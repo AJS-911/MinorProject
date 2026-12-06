@@ -195,6 +195,9 @@ func TestLearningModeStartsFromTheRules(t *testing.T) {
 	if followed == 0 {
 		t.Fatal("without evidence the learning mode should show the rules' choice")
 	}
+	if status, restarted := postJSON(t, "/api/v1/admin/sites/"+siteID+"/learning/restart", token, nil); status != http.StatusOK {
+		t.Fatalf("restarting learning refreshes the comparisons: status %d, %v", status, restarted)
+	}
 
 	status, body := request(t, http.MethodGet, "/api/v1/admin/sites/"+siteID+"/learning", token, nil, nil)
 	var report struct {

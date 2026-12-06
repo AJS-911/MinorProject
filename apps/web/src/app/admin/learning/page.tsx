@@ -105,9 +105,11 @@ export default function AdminLearningPage() {
         </p>
         <p>
           The learning mode starts from your rules. In each situation it compares every other action with the one your
-          rules pick, on shoppers who could have been shown either, and weights each decision by 1/p so the comparison
-          stays fair (a random test, the main choices and the tries are weighted separately, then pooled). Until there is
-          evidence, both actions count as selling equally well, at their combined rate, worth 10 decisions each.
+          rules pick, using every decision in that situation where both could have been shown, and weights each decision
+          by 1/p so the comparison stays fair (a random test, the main choices and the tries are weighted separately, then
+          pooled). Each purchase counts against what was <strong>expected</strong>: the purchase rate of shoppers with the
+          same risk score band and the same trigger, so shoppers who would have bought anyway add less noise. Until there
+          is evidence, both actions count as selling equally well, worth 10 decisions each.
         </p>
         <p>
           It switches only when an action is at least 95% likely to sell more, and the bar rises with the number of
@@ -202,8 +204,9 @@ function SituationChoice({ situation }: { situation: Situation }) {
           <tr>
             <th className="py-2 pr-4 font-medium">Compared with</th>
             <th className="py-2 pr-4 font-medium">Decisions</th>
-            <th className="py-2 pr-4 font-medium">Bought after</th>
-            <th className="py-2 pr-4 font-medium">Rules&apos; choice, same shoppers</th>
+            <th className="py-2 pr-4 font-medium">Bought after (expected)</th>
+            <th className="py-2 pr-4 font-medium">Rules&apos; choice, same situation (expected)</th>
+            <th className="py-2 pr-4 font-medium">Estimated gain</th>
             <th className="py-2 pr-4 font-medium">Chance it sells more</th>
           </tr>
         </thead>
@@ -212,9 +215,16 @@ function SituationChoice({ situation }: { situation: Situation }) {
             <tr key={option.type} className={option.type === situation.preferred ? "bg-green-50" : ""}>
               <td className="py-2 pr-4 font-medium">{actionLabel(option.type)}</td>
               <td className="py-2 pr-4">{option.decisions}</td>
-              <td className="py-2 pr-4">{option.decisions === 0 ? "-" : formatPercent(option.rate)}</td>
               <td className="py-2 pr-4">
-                {option.rules_decisions === 0 ? "-" : `${formatPercent(option.rules_rate)} of ${option.rules_decisions}`}
+                {option.decisions === 0 ? "-" : `${formatPercent(option.rate)} (${formatPercent(option.expected_rate)})`}
+              </td>
+              <td className="py-2 pr-4">
+                {option.rules_decisions === 0
+                  ? "-"
+                  : `${formatPercent(option.rules_rate)} (${formatPercent(option.rules_expected_rate)}) of ${option.rules_decisions}`}
+              </td>
+              <td className={`py-2 pr-4 ${option.gain >= 0 ? "text-green-700" : "text-red-600"}`}>
+                {`${option.gain >= 0 ? "+" : ""}${(option.gain * 100).toFixed(1)} pts`}
               </td>
               <td className="py-2 pr-4">{formatPercent(option.chance)}</td>
             </tr>
