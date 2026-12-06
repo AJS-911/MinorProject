@@ -9,11 +9,12 @@ from pathlib import Path
 
 import requests
 
-from simulator.personas import PERSONAS, plan_session
+from simulator.personas import PERSONAS, plan_session, response
 from src.config import API_URL, SIMULATION_LOG_FILE
 
 CRITICAL_EVENTS = {
     "SESSION_START", "REMOVE_FROM_CART", "CHECKOUT_START", "CHECKOUT_EXIT", "PURCHASE", "IDLE", "SESSION_END",
+    "EXIT_INTENT",
 }
 BATCH_SIZE = 10
 MAX_ATTEMPTS = 5
@@ -30,8 +31,8 @@ def load_products(http, api_url):
     return response.json()
 
 
-def create_session(http, api_url):
-    body = {"anonymous_user_id": f"anon_{uuid.uuid4()}"}
+def create_session(http, api_url, site_key):
+    body = {"anonymous_user_id": f"anon_{uuid.uuid4()}", "site_key": site_key}
     response = post_with_retry(http, f"{api_url}/api/v1/sessions", body, headers={})
     return response["session_id"], response["token"]
 
@@ -91,11 +92,10 @@ def feedback_events(intervention, last_event, session_id, clicked):
 
 
 class SessionRun:
-    def __init__(self, http, api_url, rng, intervention_effect):
+    def __init__(self, http, api_url, rng):
         self.http = http
         self.api_url = api_url
         self.rng = rng
-        self.intervention_effect = intervention_effect
 
     def run(self, session_id, token, persona, will_buy, journey):
         events = journey.events
@@ -113,28 +113,39 @@ class SessionRun:
             if event["event_type"] not in CRITICAL_EVENTS and len(batch) < BATCH_SIZE and index < len(events):
                 continue
 
-            response = post_with_retry(self.http, url, {"events": batch}, headers)
+            reply = post_with_retry(self.http, url, {"events": batch}, headers)
             batch = []
-            intervention = response.get("intervention")
+            intervention = reply.get("intervention")
             if intervention:
-                clicked = self.rng.random() < PERSONAS[persona]["click_probability"]
+                clicked, converted = self.react(intervention, persona, journey, index, converted)
                 post_with_retry(self.http, url, {"events": feedback_events(intervention, event, session_id, clicked)}, headers)
-                leave_not_sent = index < len(events) and events[-1]["event_type"] == "SESSION_END"
-                if clicked and not converted and leave_not_sent and self.rng.random() < self.intervention_effect:
-                    journey.buy_instead_of_leaving()
-                    converted = True
         return converted
+
+    def react(self, intervention, persona, journey, sent, converted):
+        events = journey.events
+        click_probability, save_probability = response(persona, intervention["type"])
+        clicked = self.rng.random() < click_probability
+        still_open = sent < len(events)
+        if clicked and not converted and still_open and events[-1]["event_type"] == "SESSION_END":
+            if self.rng.random() < save_probability:
+                journey.buy_instead_of_leaving()
+                return clicked, True
+        annoyed = self.rng.random() < PERSONAS[persona]["annoyance"]
+        if converted and still_open and intervention["priority"] == "high" and not clicked and annoyed:
+            journey.leave_instead_of_buying(sent)
+            return clicked, False
+        return clicked, converted
 
 
 def outcome_name(converted):
     return "converted" if converted else "abandoned"
 
 
-def simulate(session_count, seed, api_url, intervention_effect, log_file):
+def simulate(session_count, seed, api_url, log_file, site_key="", delay=0.0):
     rng = random.Random(seed)
     http = requests.Session()
     products = load_products(http, api_url)
-    session_run = SessionRun(http, api_url, rng, intervention_effect)
+    session_run = SessionRun(http, api_url, rng)
     outcomes = Counter()
 
     new_log = not log_file.exists()
@@ -146,7 +157,7 @@ def simulate(session_count, seed, api_url, intervention_effect, log_file):
 
         for number in range(1, session_count + 1):
             persona, will_buy, journey = plan_session(products, rng)
-            session_id, token = create_session(http, api_url)
+            session_id, token = create_session(http, api_url, site_key)
             log.writerow([session_id, persona, outcome_name(will_buy)])
             try:
                 converted = session_run.run(session_id, token, persona, will_buy, journey)
@@ -157,6 +168,8 @@ def simulate(session_count, seed, api_url, intervention_effect, log_file):
 
             if number % 100 == 0:
                 print(f"Simulated {number}/{session_count} sessions")
+                handle.flush()
+            time.sleep(delay)
 
     return outcomes
 
@@ -172,12 +185,13 @@ def main():
     parser.add_argument("--sessions", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--api-url", default=API_URL)
-    parser.add_argument("--intervention-effect", type=float, default=0.15)
     parser.add_argument("--log-file", type=Path, default=SIMULATION_LOG_FILE)
+    parser.add_argument("--site-key", default="", help="site key of the store; empty means the demo store")
+    parser.add_argument("--delay", type=float, default=0.0, help="seconds to wait between sessions")
     args = parser.parse_args()
 
     started = time.time()
-    outcomes = simulate(args.sessions, args.seed, args.api_url, args.intervention_effect, args.log_file)
+    outcomes = simulate(args.sessions, args.seed, args.api_url, args.log_file, args.site_key, args.delay)
     print_outcomes(outcomes)
     print(f"Sessions and personas were added to {args.log_file}")
     print(f"\nDone in {time.time() - started:.0f}s. Wait about 3 minutes so abandoned sessions get closed, then build the dataset.")

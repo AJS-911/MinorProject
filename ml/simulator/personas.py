@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
+EXIT_INTENT_SHARE = 0.7
+BUYER_TAB_SWITCH_SHARE = 0.1
+EXIT_SIGNALS = ["pointer", "pointer", "tab_hidden"]
 SEARCH_WORDS = ["shoe", "bottle", "keyboard", "python", "yoga", "lamp", "watch", "jacket", "book", "bat", "kettle", "headphones"]
 PAYMENT_METHODS = ["cod", "upi", "card"]
 IDLE_THRESHOLD_SECONDS = 30
@@ -107,10 +110,16 @@ class Journey:
 
     def leave(self):
         self.wait(5, 40)
+        if self.rng.random() < EXIT_INTENT_SHARE:
+            self.add("EXIT_INTENT", metadata={"signal": self.rng.choice(EXIT_SIGNALS)})
+            self.wait(1, 4)
         self.add("SESSION_END")
 
     def finish(self, will_buy):
         if will_buy:
+            if self.rng.random() < BUYER_TAB_SWITCH_SHARE:
+                self.wait(5, 20)
+                self.add("EXIT_INTENT", metadata={"signal": "tab_hidden"})
             self.purchase()
         else:
             self.leave()
@@ -120,6 +129,13 @@ class Journey:
         self.clock = self.events[-1]["timestamp"]
         self.page = self.events[-1]["page"]
         self.purchase()
+
+    def leave_instead_of_buying(self, sent):
+        del self.events[sent:]
+        self.clock = self.events[-1]["timestamp"]
+        self.page = self.events[-1]["page"]
+        self.wait(2, 10)
+        self.add("SESSION_END")
 
 
 def window_shopper(journey, will_buy):
@@ -199,12 +215,51 @@ def checkout_hesitator(journey, will_buy):
 
 
 PERSONAS = {
-    "window_shopper": {"share": 0.30, "purchase_probability": 0.03, "click_probability": 0.25, "behave": window_shopper},
-    "focused_buyer": {"share": 0.20, "purchase_probability": 0.85, "click_probability": 0.50, "behave": focused_buyer},
-    "comparer": {"share": 0.20, "purchase_probability": 0.45, "click_probability": 0.45, "behave": comparer},
-    "cart_abandoner": {"share": 0.15, "purchase_probability": 0.15, "click_probability": 0.35, "behave": cart_abandoner},
-    "checkout_hesitator": {"share": 0.15, "purchase_probability": 0.30, "click_probability": 0.40, "behave": checkout_hesitator},
+    "window_shopper": {
+        "share": 0.30, "purchase_probability": 0.03, "behave": window_shopper, "annoyance": 0.0,
+        "default_response": (0.15, 0.02),
+        "responses": {
+            "RECOMMENDATION": (0.30, 0.05), "SOCIAL_PROOF": (0.25, 0.06), "CHEAPER_ALTERNATIVE": (0.30, 0.08),
+            "COUPON": (0.35, 0.10), "LOW_STOCK": (0.20, 0.04),
+        },
+    },
+    "focused_buyer": {
+        "share": 0.20, "purchase_probability": 0.85, "behave": focused_buyer, "annoyance": 0.05,
+        "default_response": (0.20, 0.05),
+        "responses": {
+            "DELIVERY_ESTIMATE": (0.40, 0.15), "SHIPPING_INFO": (0.35, 0.10), "TRUST": (0.30, 0.10),
+        },
+    },
+    "comparer": {
+        "share": 0.20, "purchase_probability": 0.45, "behave": comparer, "annoyance": 0.02,
+        "default_response": (0.30, 0.08),
+        "responses": {
+            "ASSISTANCE": (0.50, 0.25), "CHEAPER_ALTERNATIVE": (0.45, 0.30), "SOCIAL_PROOF": (0.40, 0.15),
+            "LOW_STOCK": (0.35, 0.15), "RECOMMENDATION": (0.35, 0.10),
+        },
+    },
+    "cart_abandoner": {
+        "share": 0.15, "purchase_probability": 0.15, "behave": cart_abandoner, "annoyance": 0.0,
+        "default_response": (0.25, 0.06),
+        "responses": {
+            "FREE_SHIPPING_PROGRESS": (0.55, 0.35), "COUPON": (0.60, 0.40), "REMINDER": (0.35, 0.12),
+            "SAVE_CART": (0.40, 0.08), "TRUST": (0.30, 0.10), "PAY_LATER": (0.30, 0.15),
+        },
+    },
+    "checkout_hesitator": {
+        "share": 0.15, "purchase_probability": 0.30, "behave": checkout_hesitator, "annoyance": 0.0,
+        "default_response": (0.30, 0.08),
+        "responses": {
+            "HELP_CHAT": (0.60, 0.35), "TRUST": (0.50, 0.30), "DELIVERY_ESTIMATE": (0.45, 0.25),
+            "PAY_LATER": (0.40, 0.20), "COUPON": (0.45, 0.20), "ASSISTANCE": (0.40, 0.15),
+        },
+    },
 }
+
+
+def response(persona, intervention_type):
+    settings = PERSONAS[persona]
+    return settings["responses"].get(intervention_type, settings["default_response"])
 
 
 def plan_session(products, rng):

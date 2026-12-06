@@ -11,6 +11,8 @@ load_dotenv(ML_DIR / ".env")
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 API_URL = os.getenv("API_URL", "http://localhost:8080")
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 
 DATA_DIR = ML_DIR / "data"
 DATASET_FILE = DATA_DIR / "dataset.csv"
@@ -23,6 +25,10 @@ REPORTS_DIR = ML_DIR / "evaluation" / "reports"
 METRICS_FILE = REPORTS_DIR / "metrics.json"
 FEATURES_FILE = REPO_DIR / "schemas" / "features.json"
 PARITY_FILE = REPO_DIR / "tests" / "fixtures" / "feature_parity.json"
+BASE_MODEL_DIR = MODELS_DIR / "base"
+BASE_BOOSTER_FILE = BASE_MODEL_DIR / "rees46_xgboost.json"
+BASE_REPORT_FILE = BASE_MODEL_DIR / "rees46_report.json"
+SITE_MODELS_DIR = MODELS_DIR / "sites"
 
 FEATURE_NAMES = json.loads(FEATURES_FILE.read_text())["features"]
 
