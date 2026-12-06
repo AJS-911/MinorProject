@@ -1,125 +1,157 @@
 package policy
 
 import (
+	"cmp"
 	"math"
 	"math/rand/v2"
-	"strings"
+	"slices"
 
 	"mira-stream/api/internal/sites"
 )
 
 const (
 	explorationRate = 0.05
-	propensityDraws = 200
-	priorStrength   = 10
+	confidence      = 0.95
+	priorDecisions  = 10
 )
 
-type Arm struct {
-	Decisions   int `json:"decisions"`
-	Conversions int `json:"conversions"`
+type Evidence struct {
+	Decisions int
+	Size      float64
+	Purchases float64
 }
 
-type Arms map[string]Arm
-
-type belief struct {
-	alpha float64
-	beta  float64
+type Pair struct {
+	Segment     string
+	Rules       string
+	Alternative string
 }
 
-func ArmKey(segment, interventionType string) string {
-	return segment + "|" + interventionType
+type Comparison struct {
+	Rules       Evidence
+	Alternative Evidence
 }
 
-func (arms Arms) Expected(segment, interventionType string) float64 {
-	b := arms.beliefs(segment, []string{interventionType})[0]
-	return b.alpha / (b.alpha + b.beta)
+type Comparisons map[Pair]Comparison
+
+type Option struct {
+	Type           string  `json:"type"`
+	Decisions      int     `json:"decisions"`
+	Rate           float64 `json:"rate"`
+	RulesDecisions int     `json:"rules_decisions"`
+	RulesRate      float64 `json:"rules_rate"`
+	Chance         float64 `json:"chance"`
 }
 
-func (arms Arms) beliefs(segment string, eligible []string) []belief {
-	var overall Arm
-	byAction := make(map[string]Arm, len(eligible))
-	for key, arm := range arms {
-		overall = overall.plus(arm)
-		if _, interventionType, ok := strings.Cut(key, "|"); ok {
-			byAction[interventionType] = byAction[interventionType].plus(arm)
+type Situation struct {
+	Segment      string   `json:"segment"`
+	Rules        string   `json:"rules"`
+	Preferred    string   `json:"preferred"`
+	Alternatives []Option `json:"alternatives"`
+}
+
+func Weighted(decisions int, weight, converted, squares float64) Evidence {
+	if weight == 0 {
+		return Evidence{Decisions: decisions}
+	}
+	size := weight * weight / squares
+	return Evidence{Decisions: decisions, Size: size, Purchases: size * converted / weight}
+}
+
+func (e Evidence) Plus(other Evidence) Evidence {
+	return Evidence{Decisions: e.Decisions + other.Decisions, Size: e.Size + other.Size, Purchases: e.Purchases + other.Purchases}
+}
+
+func (e Evidence) Rate() float64 {
+	if e.Size == 0 {
+		return 0
+	}
+	return e.Purchases / e.Size
+}
+
+func (e Evidence) belief(start float64) (float64, float64) {
+	alpha := priorDecisions*start + e.Purchases
+	beta := priorDecisions*(1-start) + e.Size - e.Purchases
+	total := alpha + beta
+	return alpha / total, alpha * beta / (total * total * (total + 1))
+}
+
+func (c Comparison) Chance() float64 {
+	if c.Rules.Size == 0 || c.Alternative.Size == 0 {
+		return 0.5
+	}
+	start := (c.Rules.Purchases + c.Alternative.Purchases) / (c.Rules.Size + c.Alternative.Size)
+	rulesMean, rulesVariance := c.Rules.belief(start)
+	mean, variance := c.Alternative.belief(start)
+	spread := variance + rulesVariance
+	if spread <= 0 {
+		return 0.5
+	}
+	return 0.5 * math.Erfc((rulesMean-mean)/math.Sqrt(2*spread))
+}
+
+func (comparisons Comparisons) Preferred(segment string, eligible []string) string {
+	rules, alternatives := eligible[0], eligible[1:]
+	needed := 1 - (1-confidence)/float64(len(alternatives))
+	preferred, best := rules, 0.0
+	for _, alternative := range alternatives {
+		comparison := comparisons[Pair{Segment: segment, Rules: rules, Alternative: alternative}]
+		if rate := comparison.Alternative.Rate(); comparison.Chance() >= needed && (preferred == rules || rate > best) {
+			preferred, best = alternative, rate
 		}
 	}
+	return preferred
+}
 
-	beliefs := make([]belief, len(eligible))
-	for i, interventionType := range eligible {
-		prior := byAction[interventionType]
-		if prior.Decisions == 0 {
-			prior = overall
-		}
-		strength, mean := math.Min(priorStrength, float64(prior.Decisions)), 0.0
-		if prior.Decisions > 0 {
-			mean = float64(prior.Conversions) / float64(prior.Decisions)
-		}
-		arm := arms[ArmKey(segment, interventionType)]
-		beliefs[i] = belief{
-			alpha: 1 + strength*mean + float64(arm.Conversions),
-			beta:  1 + strength*(1-mean) + float64(arm.Decisions-arm.Conversions),
-		}
+func (comparisons Comparisons) Situations() []Situation {
+	alternatives := map[Pair][]string{}
+	for pair := range comparisons {
+		situation := Pair{Segment: pair.Segment, Rules: pair.Rules}
+		alternatives[situation] = append(alternatives[situation], pair.Alternative)
 	}
-	return beliefs
+
+	situations := make([]Situation, 0, len(alternatives))
+	for situation, others := range alternatives {
+		slices.Sort(others)
+		options := make([]Option, len(others))
+		for i, alternative := range others {
+			comparison := comparisons[Pair{Segment: situation.Segment, Rules: situation.Rules, Alternative: alternative}]
+			options[i] = Option{
+				Type:           alternative,
+				Decisions:      comparison.Alternative.Decisions,
+				Rate:           comparison.Alternative.Rate(),
+				RulesDecisions: comparison.Rules.Decisions,
+				RulesRate:      comparison.Rules.Rate(),
+				Chance:         comparison.Chance(),
+			}
+		}
+		situations = append(situations, Situation{
+			Segment:      situation.Segment,
+			Rules:        situation.Rules,
+			Preferred:    comparisons.Preferred(situation.Segment, append([]string{situation.Rules}, others...)),
+			Alternatives: options,
+		})
+	}
+	slices.SortFunc(situations, func(a, b Situation) int {
+		return cmp.Or(cmp.Compare(a.Segment, b.Segment), cmp.Compare(a.Rules, b.Rules))
+	})
+	return situations
 }
 
-func (a Arm) plus(other Arm) Arm {
-	return Arm{Decisions: a.Decisions + other.Decisions, Conversions: a.Conversions + other.Conversions}
-}
-
-func choose(selection string, eligible []string, segment string, arms Arms, rng *rand.Rand) (string, float64) {
+func choose(selection string, eligible []string, segment string, comparisons Comparisons, rng *rand.Rand) (string, float64) {
+	uniform := 1 / float64(len(eligible))
 	switch selection {
 	case sites.SelectionRandom:
-		return eligible[rng.IntN(len(eligible))], 1 / float64(len(eligible))
+		return eligible[rng.IntN(len(eligible))], uniform
 	case sites.SelectionBandit:
-		return thompson(eligible, arms.beliefs(segment, eligible), rng)
+		preferred := comparisons.Preferred(segment, eligible)
+		if rng.Float64() < explorationRate {
+			if tried := eligible[rng.IntN(len(eligible))]; tried != preferred {
+				return tried, explorationRate * uniform
+			}
+		}
+		return preferred, 1 - explorationRate + explorationRate*uniform
 	default:
 		return eligible[0], 1
-	}
-}
-
-func thompson(eligible []string, beliefs []belief, rng *rand.Rand) (string, float64) {
-	wins := make([]int, len(eligible))
-	for range propensityDraws {
-		wins[sampleWinner(beliefs, rng)]++
-	}
-
-	chosen := sampleWinner(beliefs, rng)
-	if rng.Float64() < explorationRate {
-		chosen = rng.IntN(len(eligible))
-	}
-	uniform := 1 / float64(len(eligible))
-	return eligible[chosen], explorationRate*uniform + (1-explorationRate)*float64(wins[chosen])/propensityDraws
-}
-
-func sampleWinner(beliefs []belief, rng *rand.Rand) int {
-	best, bestValue := 0, -1.0
-	for i, b := range beliefs {
-		if value := sampleBeta(rng, b.alpha, b.beta); value > bestValue {
-			best, bestValue = i, value
-		}
-	}
-	return best
-}
-
-func sampleBeta(rng *rand.Rand, a, b float64) float64 {
-	x := sampleGamma(rng, a)
-	return x / (x + sampleGamma(rng, b))
-}
-
-func sampleGamma(rng *rand.Rand, shape float64) float64 {
-	d := shape - 1.0/3
-	c := 1 / math.Sqrt(9*d)
-	for {
-		x := rng.NormFloat64()
-		v := 1 + c*x
-		if v <= 0 {
-			continue
-		}
-		v = v * v * v
-		if math.Log(rng.Float64()) < 0.5*x*x+d-d*v+d*math.Log(v) {
-			return d * v
-		}
 	}
 }

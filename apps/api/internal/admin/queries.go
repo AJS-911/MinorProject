@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mira-stream/api/internal/events"
-	"mira-stream/api/internal/policy"
 )
 
 var ErrSessionNotFound = errors.New("session not found")
@@ -307,13 +306,6 @@ func (q *Queries) Learning(ctx context.Context, siteID string, since time.Time) 
 	}
 	if report.Actions, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ActionOutcome]); err != nil {
 		return report, fmt.Errorf("action outcomes: %w", err)
-	}
-	arms := policy.Arms{}
-	for _, action := range report.Actions {
-		arms[policy.ArmKey(action.Segment, action.Type)] = policy.Arm{Decisions: action.Shown, Conversions: action.Converted}
-	}
-	for i, action := range report.Actions {
-		report.Actions[i].ExpectedRate = arms.Expected(action.Segment, action.Type)
 	}
 
 	rows, err = q.db.Query(ctx, `

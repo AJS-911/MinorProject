@@ -74,12 +74,12 @@ type Facts struct {
 }
 
 type Input struct {
-	State      *sessions.State
-	Prediction inference.Prediction
-	Trigger    string
-	Settings   sites.Settings
-	Facts      Facts
-	Arms       Arms
+	State       *sessions.State
+	Prediction  inference.Prediction
+	Trigger     string
+	Settings    sites.Settings
+	Facts       Facts
+	Comparisons Comparisons
 }
 
 type Decision struct {
@@ -208,7 +208,7 @@ func Choose(in Input, priority, reason string, rng *rand.Rand) Decision {
 	}
 
 	segment := in.State.Stage() + "/" + in.State.Behaviour()
-	chosen, propensity := choose(in.Settings.Selection, eligible, segment, in.Arms, rng)
+	chosen, propensity := choose(in.Settings.Selection, eligible, segment, in.Comparisons, rng)
 	return Decision{
 		Intervene:  true,
 		Type:       chosen,

@@ -48,12 +48,12 @@ func (s *Service) decideIntervention(ctx context.Context, state *sessions.State,
 		return nil
 	}
 	input := policy.Input{
-		State:      state,
-		Prediction: prediction,
-		Trigger:    trigger,
-		Settings:   site.Settings,
-		Facts:      s.facts(ctx, site, state, now),
-		Arms:       s.learning.Arms(site.SiteID),
+		State:       state,
+		Prediction:  prediction,
+		Trigger:     trigger,
+		Settings:    site.Settings,
+		Facts:       s.facts(ctx, site, state, now),
+		Comparisons: s.learning.Comparisons(site.SiteID),
 	}
 	decision := policy.Choose(input, priority, reason, rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
 	if !decision.Intervene {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"mira-stream/api/internal/policy"
 	"mira-stream/api/internal/sites"
 )
 
@@ -196,7 +197,6 @@ type ActionOutcome struct {
 	Clicked       int     `json:"clicked"`
 	Converted     int     `json:"converted"`
 	AvgPropensity float64 `json:"avg_propensity"`
-	ExpectedRate  float64 `json:"expected_rate" db:"-"`
 }
 
 type SegmentBaseline struct {
@@ -206,8 +206,9 @@ type SegmentBaseline struct {
 }
 
 type LearningReport struct {
-	Selection string            `json:"selection"`
-	Since     time.Time         `json:"since"`
-	Actions   []ActionOutcome   `json:"actions"`
-	Baselines []SegmentBaseline `json:"baselines"`
+	Selection  string             `json:"selection"`
+	Since      time.Time          `json:"since"`
+	Actions    []ActionOutcome    `json:"actions"`
+	Baselines  []SegmentBaseline  `json:"baselines"`
+	Situations []policy.Situation `json:"situations"`
 }

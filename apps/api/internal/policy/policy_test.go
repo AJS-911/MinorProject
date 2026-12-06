@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -287,46 +288,168 @@ func TestRandomSelectionLogsUniformPropensity(t *testing.T) {
 	}
 }
 
-func TestBanditPrefersTheArmThatConverts(t *testing.T) {
+func evidence(decisions, converted int) Evidence {
+	return Evidence{Decisions: decisions, Size: float64(decisions), Purchases: float64(converted)}
+}
+
+func TestLearningWithoutEvidenceFollowsTheRules(t *testing.T) {
+	in := input(inCheckoutState(), risk(0.90))
+	in.Settings.Selection = sites.SelectionBandit
+	rules := Eligible(in, PriorityHigh)[0]
+	rng := seeded()
+
+	followed := 0
+	for range 400 {
+		decision := Decide(in, testConfig(), rng)
+		uniform := 1 / float64(len(decision.Eligible))
+		want := explorationRate * uniform
+		if decision.Type == rules {
+			followed++
+			want += 1 - explorationRate
+		}
+		if math.Abs(decision.Propensity-want) > 1e-9 {
+			t.Fatalf("%s was logged with p=%v, want %v", decision.Type, decision.Propensity, want)
+		}
+	}
+	if followed < 370 || followed == 400 {
+		t.Fatalf("without evidence learning should follow the rules about 95%% of the time, followed %d of 400", followed)
+	}
+}
+
+func TestLearningSwitchesOnlyWhenAnotherActionIsClearlyBetter(t *testing.T) {
 	in := input(withCart(activeState(), 1, 1700), risk(0.90))
 	in.Facts.CouponReady = true
 	in.Settings.Selection = sites.SelectionBandit
 	segment := "cart/direct"
-	in.Arms = Arms{
-		ArmKey(segment, events.InterventionCoupon):       {Decisions: 200, Conversions: 90},
-		ArmKey(segment, events.InterventionSaveCart):     {Decisions: 200, Conversions: 10},
-		ArmKey(segment, events.InterventionReminder):     {Decisions: 200, Conversions: 20},
-		ArmKey(segment, events.InterventionShippingInfo): {Decisions: 200, Conversions: 30},
-		ArmKey(segment, events.InterventionNone):         {Decisions: 200, Conversions: 40},
+	if rules := Eligible(in, PriorityHigh)[0]; rules != events.InterventionCoupon {
+		t.Fatalf("the rules should pick the coupon here, got %s", rules)
+	}
+	in.Comparisons = Comparisons{
+		{Segment: segment, Rules: events.InterventionCoupon, Alternative: events.InterventionShippingInfo}: {
+			Rules: evidence(300, 60), Alternative: evidence(300, 120),
+		},
+		{Segment: segment, Rules: events.InterventionCoupon, Alternative: events.InterventionReminder}: {
+			Rules: evidence(10, 3), Alternative: evidence(10, 6),
+		},
 	}
 	rng := seeded()
 
-	coupons := 0
+	switched := 0
 	for range 200 {
 		decision := Decide(in, testConfig(), rng)
-		if decision.Segment != segment || decision.Propensity <= 0 || decision.Propensity > 1 {
-			t.Fatalf("unexpected bandit decision %+v", decision)
+		if decision.Segment != segment {
+			t.Fatalf("unexpected segment %s", decision.Segment)
 		}
-		if decision.Type == events.InterventionCoupon {
-			coupons++
-			if decision.Propensity < 0.9 {
-				t.Fatalf("the best arm should have a high propensity, got %v", decision.Propensity)
+		if decision.Type == events.InterventionShippingInfo {
+			switched++
+			if want := 1 - explorationRate + explorationRate/float64(len(decision.Eligible)); math.Abs(decision.Propensity-want) > 1e-9 {
+				t.Fatalf("the preferred action should be logged with p=%v, got %v", want, decision.Propensity)
 			}
 		}
 	}
-	if coupons < 170 {
-		t.Fatalf("the bandit chose the best arm only %d of 200 times", coupons)
+	if switched < 185 {
+		t.Fatalf("a clearly better action should replace the rules' choice, chosen %d of 200 times", switched)
+	}
+	if preferred := in.Comparisons.Preferred(segment, Eligible(in, PriorityHigh)); preferred != events.InterventionShippingInfo {
+		t.Fatalf("ten decisions are not enough to prefer the reminder, preferred %s", preferred)
 	}
 }
 
-func TestBanditWithoutDataSpreadsTheChoice(t *testing.T) {
-	in := input(inCheckoutState(), risk(0.90))
-	in.Settings.Selection = sites.SelectionBandit
-	decision := Decide(in, testConfig(), seeded())
+func TestMoreAlternativesNeedMoreCertainty(t *testing.T) {
+	segment, rules, better := "cart/direct", events.InterventionCoupon, events.InterventionReminder
+	comparisons := Comparisons{{Segment: segment, Rules: rules, Alternative: better}: {Rules: evidence(200, 60), Alternative: evidence(200, 80)}}
+	if chance := comparisons[Pair{Segment: segment, Rules: rules, Alternative: better}].Chance(); math.Abs(chance-0.9803583213171109) > 1e-9 {
+		t.Fatalf("the chance should match the offline replay (ml/evaluation/policy_replay.py), got %v", chance)
+	}
 
-	uniform := 1 / float64(len(decision.Eligible))
-	if decision.Propensity < uniform/2 || decision.Propensity > uniform*2 {
-		t.Fatalf("without data the propensity should be near %v, got %v", uniform, decision.Propensity)
+	if got := comparisons.Preferred(segment, []string{rules, better}); got != better {
+		t.Fatalf("against one alternative 95%% is enough, preferred %s", got)
+	}
+	many := []string{rules, better, events.InterventionSaveCart, events.InterventionTrust, events.InterventionShippingInfo, events.InterventionNone}
+	if got := comparisons.Preferred(segment, many); got != rules {
+		t.Fatalf("five alternatives need 99%%, preferred %s", got)
+	}
+}
+
+func TestFewHeavilyWeightedDecisionsCountAsFewDecisions(t *testing.T) {
+	even := Comparison{Rules: evidence(400, 120), Alternative: Weighted(100, 100, 40, 100)}
+	uneven := Comparison{Rules: evidence(400, 120), Alternative: Weighted(100, 100, 40, 1000)}
+
+	if even.Chance() < 0.95 {
+		t.Fatalf("100 evenly weighted decisions should show the difference, got %v", even.Chance())
+	}
+	if uneven.Chance() >= even.Chance()-0.1 {
+		t.Fatalf("decisions with uneven weights count as fewer decisions, got %v against %v", uneven.Chance(), even.Chance())
+	}
+	if equal := (Comparison{Rules: evidence(100, 30), Alternative: evidence(100, 30)}).Chance(); math.Abs(equal-0.5) > 1e-9 {
+		t.Fatalf("equal evidence should give an even chance, got %v", equal)
+	}
+	if none := (Comparison{}).Chance(); math.Abs(none-0.5) > 1e-9 {
+		t.Fatalf("no evidence should give an even chance, got %v", none)
+	}
+}
+
+func TestARandomTestIsNotDrownedOutByRareTries(t *testing.T) {
+	randomTest := Weighted(300, 2400, 960, 19200)
+	rareTries := Weighted(10, 1600, 160, 256000)
+	pooled := randomTest.Plus(rareTries)
+	if pooled.Decisions != 310 || math.Abs(pooled.Size-310) > 1e-9 || math.Abs(pooled.Rate()-121.0/310) > 1e-9 {
+		t.Fatalf("300 decisions at 40%% and 10 at 10%% should pool to 310 at 39%%, got %+v (rate %v)", pooled, pooled.Rate())
+	}
+	if empty := Weighted(0, 0, 0, 0); empty.Size != 0 || empty.Rate() != 0 {
+		t.Fatalf("no decisions should be no evidence, got %+v", empty)
+	}
+}
+
+func TestAlternativesStartAsGoodAsTheRulesChoice(t *testing.T) {
+	rarelySold := evidence(1000, 20)
+	if chance := (Comparison{Rules: rarelySold}).Chance(); chance != 0.5 {
+		t.Fatalf("an action without decisions should have an even chance, got %v", chance)
+	}
+	if chance := (Comparison{Rules: rarelySold, Alternative: evidence(1, 1)}).Chance(); chance >= 0.95 {
+		t.Fatalf("one lucky purchase is not clear evidence, got %v", chance)
+	}
+	if chance := (Comparison{Rules: rarelySold, Alternative: evidence(400, 40)}).Chance(); chance < 0.999 {
+		t.Fatalf("400 decisions at 10%% against 2%% are clear evidence, got %v", chance)
+	}
+	if chance := (Comparison{Rules: evidence(200, 0), Alternative: evidence(30, 0)}).Chance(); chance != 0.5 {
+		t.Fatalf("no purchases on either side should give an even chance, got %v", chance)
+	}
+}
+
+func TestSituationsShowTheEvidenceBehindEachChoice(t *testing.T) {
+	comparisons := Comparisons{
+		{Segment: "cart/direct", Rules: events.InterventionCoupon, Alternative: events.InterventionShippingInfo}: {
+			Rules: evidence(300, 60), Alternative: evidence(300, 120),
+		},
+		{Segment: "cart/direct", Rules: events.InterventionCoupon, Alternative: events.InterventionNone}: {
+			Rules: evidence(310, 62), Alternative: evidence(20, 4),
+		},
+		{Segment: "browse/comparing", Rules: events.InterventionAssistance, Alternative: events.InterventionNone}: {
+			Rules: evidence(50, 10), Alternative: evidence(5, 1),
+		},
+	}
+
+	situations := comparisons.Situations()
+	if len(situations) != 2 || situations[0].Segment != "browse/comparing" || situations[1].Segment != "cart/direct" {
+		t.Fatalf("expected two situations in order, got %+v", situations)
+	}
+	if situations[0].Preferred != events.InterventionAssistance {
+		t.Fatalf("without clear evidence the rules' choice stays, got %s", situations[0].Preferred)
+	}
+	cart := situations[1]
+	if cart.Rules != events.InterventionCoupon || cart.Preferred != events.InterventionShippingInfo || len(cart.Alternatives) != 2 {
+		t.Fatalf("unexpected cart situation %+v", cart)
+	}
+	nothing, shipping := cart.Alternatives[0], cart.Alternatives[1]
+	if nothing.Type != events.InterventionNone || nothing.Decisions != 20 || nothing.RulesDecisions != 310 || nothing.Rate != 0.2 {
+		t.Fatalf("unexpected evidence for showing nothing %+v", nothing)
+	}
+	if shipping.Rate != 0.4 || shipping.RulesRate != 0.2 || shipping.Chance < 0.99 {
+		t.Fatalf("unexpected evidence for shipping information %+v", shipping)
+	}
+	if empty := (Comparisons(nil)).Situations(); empty == nil || len(empty) != 0 {
+		t.Fatalf("no comparisons should give an empty list, got %#v", empty)
 	}
 }
 
@@ -356,46 +479,6 @@ func TestShowNothingIsAnOptionOnlyWhileLearning(t *testing.T) {
 	in.Settings.Actions[events.InterventionNone] = true
 	if eligible := Eligible(input(activeState(), risk(0.5)), PriorityLow); len(eligible) != 0 {
 		t.Fatalf("showing nothing is only offered next to a real action, got %v", eligible)
-	}
-}
-
-func TestBanditStartsANewSituationFromTheActionsOverallRate(t *testing.T) {
-	arms := Arms{
-		ArmKey("cart/direct", events.InterventionCoupon):     {Decisions: 400, Conversions: 200},
-		ArmKey("checkout/direct", events.InterventionCoupon): {Decisions: 100, Conversions: 50},
-		ArmKey("cart/direct", events.InterventionReminder):   {Decisions: 500, Conversions: 50},
-	}
-
-	if got := arms.Expected("cart/comparing", events.InterventionCoupon); got < 0.49 || got > 0.51 {
-		t.Fatalf("an unseen situation should start near the coupon's overall 50%%, got %v", got)
-	}
-	if got := arms.Expected("cart/comparing", events.InterventionReminder); got < 0.15 || got > 0.17 {
-		t.Fatalf("an unseen situation should start near the reminder's overall 10%%, got %v", got)
-	}
-	if got := arms.Expected("cart/comparing", events.InterventionTrust); got < 0.32 || got > 0.34 {
-		t.Fatalf("an action without data anywhere should start near the site's overall 30%%, got %v", got)
-	}
-	if got := arms.Expected("cart/direct", events.InterventionReminder); got < 0.10 || got > 0.12 {
-		t.Fatalf("a situation's own data should dominate, got %v", got)
-	}
-	if got := (Arms{}).Expected("cart/direct", events.InterventionCoupon); got != 0.5 {
-		t.Fatalf("without any data the estimate should be 0.5, got %v", got)
-	}
-
-	few := Arms{ArmKey("cart/direct", events.InterventionCoupon): {Decisions: 2, Conversions: 2}}
-	if got := few.Expected("checkout/direct", events.InterventionCoupon); got > 0.76 {
-		t.Fatalf("two decisions must not count as ten, got %v", got)
-	}
-}
-
-func TestSampleBetaHasTheRightMean(t *testing.T) {
-	rng := seeded()
-	total := 0.0
-	for range 20000 {
-		total += sampleBeta(rng, 3, 7)
-	}
-	if mean := total / 20000; mean < 0.29 || mean > 0.31 {
-		t.Fatalf("Beta(3, 7) should average 0.3, got %v", mean)
 	}
 }
 
@@ -455,6 +538,12 @@ func BenchmarkDecideRules(b *testing.B) {
 func BenchmarkDecideBandit(b *testing.B) {
 	in := input(withViewed(withCart(activeState(), 2, 1500), "101", "102"), risk(0.9))
 	in.Settings.Selection = sites.SelectionBandit
+	eligible := Eligible(in, PriorityHigh)
+	in.Comparisons = Comparisons{}
+	for _, alternative := range eligible[1:] {
+		pair := Pair{Segment: in.State.Stage() + "/" + in.State.Behaviour(), Rules: eligible[0], Alternative: alternative}
+		in.Comparisons[pair] = Comparison{Rules: evidence(500, 150), Alternative: evidence(40, 13)}
+	}
 	config := testConfig()
 	rng := seeded()
 	for b.Loop() {

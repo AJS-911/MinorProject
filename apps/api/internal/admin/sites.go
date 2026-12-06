@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"mira-stream/api/internal/ids"
+	"mira-stream/api/internal/learning"
 	"mira-stream/api/internal/policy"
 	"mira-stream/api/internal/respond"
 	"mira-stream/api/internal/shop"
@@ -33,12 +34,14 @@ type SiteAdmin struct {
 	shop      *shop.Repository
 	catalog   *shop.Catalog
 	queries   *Queries
+	learning  *learning.Stats
 	allowHTTP bool
 }
 
 func NewSiteAdmin(repo *sites.Repository, registry *sites.Registry, outbox *webhooks.Outbox, shopRepo *shop.Repository,
-	catalog *shop.Catalog, queries *Queries, allowHTTP bool) *SiteAdmin {
-	return &SiteAdmin{repo: repo, registry: registry, outbox: outbox, shop: shopRepo, catalog: catalog, queries: queries, allowHTTP: allowHTTP}
+	catalog *shop.Catalog, queries *Queries, learningStats *learning.Stats, allowHTTP bool) *SiteAdmin {
+	return &SiteAdmin{repo: repo, registry: registry, outbox: outbox, shop: shopRepo, catalog: catalog, queries: queries,
+		learning: learningStats, allowHTTP: allowHTTP}
 }
 
 func (a *SiteAdmin) Actions(c *gin.Context) {
@@ -216,6 +219,7 @@ func (a *SiteAdmin) Learning(c *gin.Context) {
 	}
 	report.Selection = site.Settings.Selection
 	report.Since = since
+	report.Situations = a.learning.Comparisons(site.SiteID).Situations()
 	c.JSON(http.StatusOK, report)
 }
 
@@ -225,6 +229,10 @@ func (a *SiteAdmin) RestartLearning(c *gin.Context) {
 		return
 	}
 	if err := a.repo.RestartLearning(c.Request.Context(), site.SiteID, time.Now()); err != nil {
+		respond.InternalError(c, err)
+		return
+	}
+	if err := a.learning.Refresh(c.Request.Context()); err != nil {
 		respond.InternalError(c, err)
 		return
 	}

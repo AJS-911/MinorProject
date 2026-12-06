@@ -167,7 +167,7 @@ func run() error {
 		Shop:      shop.NewHandler(shopRepo, storeSettings, shopperOf, outbox.Enqueue),
 		Ingest:    ingest.NewHandler(ingestService),
 		AdminAuth: admin.NewAuthHandler(tokens, cfg.AdminUsername, cfg.AdminPassword),
-		Sites:     admin.NewSiteAdmin(siteRepo, siteRegistry, outbox, shopRepo, catalog, adminQueries, !cfg.IsProduction()),
+		Sites:     admin.NewSiteAdmin(siteRepo, siteRegistry, outbox, shopRepo, catalog, adminQueries, learningStats, !cfg.IsProduction()),
 		Models:    admin.NewModelAdmin(db, models, siteRepo, siteRegistry, adminQueries, policySettings),
 		Admin:     admin.NewHandler(sessionStore, adminQueries, admin.Settings{SessionTTL: cfg.SessionTTL, Policy: policySettings}),
 	})

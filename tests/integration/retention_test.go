@@ -2,7 +2,9 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"testing"
@@ -129,6 +131,78 @@ func TestRandomTestCanChooseToShowNothing(t *testing.T) {
 	}
 	if reminders == 0 || nothing == 0 {
 		t.Fatalf("a random test should both show the reminder and show nothing, got %d and %d", reminders, nothing)
+	}
+}
+
+func TestLearningModeStartsFromTheRules(t *testing.T) {
+	token := adminToken(t)
+	name := fmt.Sprintf("IT Learning %d", time.Now().UnixNano()%1000000)
+	origin := "http://learning.localhost:4000"
+	status, site := postJSON(t, "/api/v1/admin/sites", token, map[string]any{"name": name, "allowed_origins": []string{origin}})
+	if status != http.StatusCreated {
+		t.Fatalf("create site: status %d, %v", status, site)
+	}
+	siteID, siteKey := site["site_id"].(string), site["site_key"].(string)
+	t.Cleanup(func() { deleteSite(t, siteID) })
+
+	settings := site["settings"].(map[string]any)
+	actions := settings["actions"].(map[string]any)
+	for action := range actions {
+		actions[action] = action == "REMINDER" || action == "NONE"
+	}
+	settings["selection"] = "bandit"
+	update := map[string]any{"name": name, "allowed_origins": []string{origin}, "settings": settings}
+	if status, updated := sendJSON(t, http.MethodPut, "/api/v1/admin/sites/"+siteID, token, update); status != http.StatusOK {
+		t.Fatalf("update site: status %d, %v", status, updated)
+	}
+
+	followed := 0
+	for range 4 {
+		session := createSiteSession(t, siteKey, map[string]string{"Origin": origin})
+		status, result := sendEvents(t, session,
+			newEvent(session, "SESSION_START", nil),
+			newEvent(session, "PAGE_VIEW", nil),
+			newEvent(session, "PRODUCT_VIEW", map[string]any{"product_id": "p1", "page": "/product/p1"}),
+			cartEvent(session, "ADD_TO_CART", "p1", 1, 900),
+			newEvent(session, "PAGE_VIEW", map[string]any{"page": "/cart"}),
+			newEvent(session, "EXIT_INTENT", map[string]any{"page": "/cart", "metadata": map[string]any{"signal": "pointer"}}),
+		)
+		if status != http.StatusOK {
+			t.Fatalf("status %d, result %v", status, result)
+		}
+
+		var interventionType, selection string
+		var propensity float64
+		var holdout bool
+		waitFor(t, 5*time.Second, "the logged decision", func() bool {
+			err := database.QueryRow(context.Background(), `
+				SELECT type, selection, propensity, holdout FROM interventions WHERE session_id = $1`,
+				session.ID).Scan(&interventionType, &selection, &propensity, &holdout)
+			return err == nil
+		})
+		if holdout {
+			continue
+		}
+		want := 0.05 / 2
+		if interventionType == "REMINDER" {
+			followed++
+			want = 0.95 + 0.05/2
+		}
+		if selection != "bandit" || math.Abs(propensity-want) > 1e-6 {
+			t.Fatalf("decision log: type %s, selection %s, p %v, want p %v", interventionType, selection, propensity, want)
+		}
+	}
+	if followed == 0 {
+		t.Fatal("without evidence the learning mode should show the rules' choice")
+	}
+
+	status, body := request(t, http.MethodGet, "/api/v1/admin/sites/"+siteID+"/learning", token, nil, nil)
+	var report struct {
+		Selection  string           `json:"selection"`
+		Situations []map[string]any `json:"situations"`
+	}
+	if err := json.Unmarshal(body, &report); status != http.StatusOK || err != nil || report.Selection != "bandit" || report.Situations == nil {
+		t.Fatalf("learning report: status %d, error %v, body %s", status, err, body)
 	}
 }
 

@@ -8,14 +8,14 @@ import Loading from "@/components/common/Loading";
 import { NO_ACTION, actionLabel } from "@/lib/actions";
 import { adminFetch, adminSend } from "@/lib/adminAuth";
 import { useAdminSite } from "@/lib/adminSite";
-import type { ActionOutcome, LearningReport, SegmentBaseline } from "@/lib/adminTypes";
+import type { ActionOutcome, LearningReport, SegmentBaseline, Situation } from "@/lib/adminTypes";
 import { formatDateTime, formatPercent } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 const selectionNames = {
   rules: "fixed rules",
   random: "a random test",
-  bandit: "learning (Thompson sampling)",
+  bandit: "learning that starts from your rules",
 };
 
 const stageNames: Record<string, string> = {
@@ -39,10 +39,10 @@ function share(part: number, total: number) {
   return total === 0 ? 0 : part / total;
 }
 
-function groupBySegment(actions: ActionOutcome[]) {
-  const groups = new Map<string, ActionOutcome[]>();
-  for (const action of actions) {
-    groups.set(action.segment, [...(groups.get(action.segment) ?? []), action]);
+function groupBySegment<T extends { segment: string }>(items: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    groups.set(item.segment, [...(groups.get(item.segment) ?? []), item]);
   }
   return groups;
 }
@@ -70,7 +70,9 @@ export default function AdminLearningPage() {
   if (!report) return null;
 
   const segments = groupBySegment(report.actions);
+  const situations = groupBySegment(report.situations);
   const baselines = new Map(report.baselines.map((baseline) => [baseline.segment, baseline]));
+  const segmentNames = [...new Set([...segments.keys(), ...situations.keys()])].sort();
 
   return (
     <div className="space-y-6">
@@ -102,23 +104,34 @@ export default function AdminLearningPage() {
           the action added.
         </p>
         <p>
-          The learning mode chooses with the <strong>expected rate</strong>: this situation&apos;s results, starting from
-          the action&apos;s rate across all situations, which counts as up to 10 decisions. The logged probability p lets
-          the evaluation scripts replay other policies on this data.
+          The learning mode starts from your rules. In each situation it compares every other action with the one your
+          rules pick, on shoppers who could have been shown either, and weights each decision by 1/p so the comparison
+          stays fair (a random test, the main choices and the tries are weighted separately, then pooled). Until there is
+          evidence, both actions count as selling equally well, at their combined rate, worth 10 decisions each.
+        </p>
+        <p>
+          It switches only when an action is at least 95% likely to sell more, and the bar rises with the number of
+          actions it compares (99% for five). In 5% of decisions it tries another action at random so it keeps learning.
+          The comparisons use finished sessions since learning started and are updated every 30 seconds. The logged
+          probability p also lets the evaluation scripts replay other policies on this data.
         </p>
       </div>
 
-      {segments.size === 0 && (
+      {segmentNames.length === 0 && (
         <Panel title="No data yet">
           <p className="text-sm text-gray-500">No finished sessions with shown interventions on this site yet.</p>
         </Panel>
       )}
 
-      {[...segments.entries()].map(([segment, actions]) => (
-        <Panel key={segment} title={segmentName(segment)}>
-          <SegmentTable actions={actions} baseline={baselines.get(segment)} />
-        </Panel>
-      ))}
+      {segmentNames.map((segment) => {
+        const actions = segments.get(segment);
+        return (
+          <Panel key={segment} title={segmentName(segment)}>
+            {actions && <SegmentTable actions={actions} baseline={baselines.get(segment)} />}
+            {situations.get(segment)?.map((situation) => <SituationChoice key={situation.rules} situation={situation} />)}
+          </Panel>
+        );
+      })}
     </div>
   );
 }
@@ -142,7 +155,6 @@ function SegmentTable({ actions, baseline }: { actions: ActionOutcome[]; baselin
             <th className="py-2 pr-4 font-medium">Clicked</th>
             <th className="py-2 pr-4 font-medium">Bought after</th>
             <th className="py-2 pr-4 font-medium">vs holdout</th>
-            <th className="py-2 pr-4 font-medium">Expected rate</th>
             <th className="py-2 pr-4 font-medium">Average p</th>
           </tr>
         </thead>
@@ -159,11 +171,54 @@ function SegmentTable({ actions, baseline }: { actions: ActionOutcome[]; baselin
                 <td className={`py-2 pr-4 ${lift === null ? "text-gray-400" : lift >= 0 ? "text-green-700" : "text-red-600"}`}>
                   {lift === null ? "-" : `${lift >= 0 ? "+" : ""}${(lift * 100).toFixed(1)} pts`}
                 </td>
-                <td className="py-2 pr-4">{formatPercent(action.expected_rate)}</td>
                 <td className="py-2 pr-4">{action.avg_propensity.toFixed(2)}</td>
               </tr>
             );
           })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SituationChoice({ situation }: { situation: Situation }) {
+  const switched = situation.preferred !== situation.rules;
+  const compared = [...situation.alternatives].sort((a, b) => b.chance - a.chance);
+
+  return (
+    <div className="mt-6 overflow-x-auto border-t border-gray-100 pt-4">
+      <p className="text-sm">
+        When your rules pick <strong>{actionLabel(situation.rules)}</strong>, the learning mode shows{" "}
+        {switched ? (
+          <>
+            <strong>{actionLabel(situation.preferred)}</strong> instead: it clearly sold more to the same kind of shoppers.
+          </>
+        ) : (
+          "the same action: no other action has clearly sold more yet."
+        )}
+      </p>
+      <table className="mt-2 w-full text-left text-sm">
+        <thead className="text-gray-500">
+          <tr>
+            <th className="py-2 pr-4 font-medium">Compared with</th>
+            <th className="py-2 pr-4 font-medium">Decisions</th>
+            <th className="py-2 pr-4 font-medium">Bought after</th>
+            <th className="py-2 pr-4 font-medium">Rules&apos; choice, same shoppers</th>
+            <th className="py-2 pr-4 font-medium">Chance it sells more</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {compared.map((option) => (
+            <tr key={option.type} className={option.type === situation.preferred ? "bg-green-50" : ""}>
+              <td className="py-2 pr-4 font-medium">{actionLabel(option.type)}</td>
+              <td className="py-2 pr-4">{option.decisions}</td>
+              <td className="py-2 pr-4">{option.decisions === 0 ? "-" : formatPercent(option.rate)}</td>
+              <td className="py-2 pr-4">
+                {option.rules_decisions === 0 ? "-" : `${formatPercent(option.rules_rate)} of ${option.rules_decisions}`}
+              </td>
+              <td className="py-2 pr-4">{formatPercent(option.chance)}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

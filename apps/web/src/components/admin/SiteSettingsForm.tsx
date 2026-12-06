@@ -9,7 +9,11 @@ import type { CatalogEntry, Selection, Site, SiteSettings } from "@/lib/adminTyp
 const selections: { value: Selection; label: string; description: string }[] = [
   { value: "rules", label: "Fixed rules", description: "Always the strongest eligible action. Predictable, but it never learns." },
   { value: "random", label: "Random test", description: "A random eligible action. Use it to collect fair data on every action." },
-  { value: "bandit", label: "Learning (Thompson sampling)", description: "Shows the actions that led to purchases more often, while still trying others." },
+  {
+    value: "bandit",
+    label: "Learning from your rules",
+    description: "Starts with the action your rules pick and switches only when another one has clearly sold more to the same kind of shoppers. Tries another action in 5% of decisions.",
+  },
 ];
 
 const webhookEvents = [

@@ -256,7 +256,6 @@ export type ActionOutcome = {
   clicked: number;
   converted: number;
   avg_propensity: number;
-  expected_rate: number;
 };
 
 export type SegmentBaseline = {
@@ -265,9 +264,26 @@ export type SegmentBaseline = {
   converted: number;
 };
 
+export type ComparedAction = {
+  type: string;
+  decisions: number;
+  rate: number;
+  rules_decisions: number;
+  rules_rate: number;
+  chance: number;
+};
+
+export type Situation = {
+  segment: string;
+  rules: string;
+  preferred: string;
+  alternatives: ComparedAction[];
+};
+
 export type LearningReport = {
   selection: Selection;
   since: string;
   actions: ActionOutcome[];
   baselines: SegmentBaseline[];
+  situations: Situation[];
 };
