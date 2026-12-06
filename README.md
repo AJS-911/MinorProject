@@ -3,9 +3,11 @@
 **Real-time behavioral analytics and adaptive interventions for an online store.**
 
 MIRA-Stream is our B.Tech minor project. It watches how a shopper behaves in a demo e-commerce store, predicts in real time
-whether the shopper is about to leave without buying (cart / session abandonment), and — only when it is really useful —
-shows a small helpful message such as a cart reminder, a free-shipping note, a product recommendation or checkout help.
-Everything is measured and shown on an admin dashboard.
+whether the shopper is about to leave without buying (cart / session abandonment), notices the moment the pointer heads
+for the tab bar, and — only when it is really useful — takes one of 14 retention actions: a cart reminder, progress
+towards free shipping, a real single-use coupon, the delivery date, the store's own help chat, a saved-cart link and
+more. It learns which action works, serves many stores with their own settings, webhooks and models (pretrained on real
+shopper data and fine-tuned per store), and shows everything on an admin dashboard.
 
 **Live demo:** shop at https://mira-stream.vercel.app and API health at https://mira-api-29br.onrender.com/health.
 Both run on free plans, so the first request after a quiet period can take up to a minute (see §11).
@@ -51,13 +53,15 @@ The core idea of the project in one sentence:
 
 | Step | How MIRA-Stream does it |
 |---|---|
-| Raw events | A small browser SDK records page views, product views, searches, clicks, cart changes, checkout steps and inactivity. It batches, compresses and retries them. |
+| Raw events | A small browser SDK records page views, product views, searches, clicks, cart changes, checkout steps, inactivity and **exit intent** (the pointer leaving through the top of the page, or the tab being hidden). It batches, compresses and retries them. |
 | Session state | Every event updates a live session record in **Valkey** (an in-memory store). If Valkey loses the data, the state is rebuilt from **PostgreSQL**. |
-| Predict the outcome | 24 simple behavioral features are calculated and a machine learning model (Random Forest, exported to **ONNX**) gives a risk score between 0 and 1. |
-| Can an intervention help? | A separate **policy** only intervenes when there is something concrete to help with (items in the cart, products being compared, checkout in progress) and skips types the shopper already dismissed. A **holdout group** (10 % of sessions) lets us measure whether interventions really change conversion. |
+| Predict the outcome | 25 simple behavioral features are calculated and a machine learning model (Random Forest, exported to **ONNX**) gives a risk score between 0 and 1. A store can also get **its own model**: pretrained on real shoppers (the public REES46 dataset), fine-tuned on the store's sessions and calibrated. |
+| Can an intervention help? | A separate **policy** only offers actions that fit the moment: 14 actions, each with a rule and a minimum risk band (a coupon needs high risk and a cart above the minimum, free-shipping add-ons need a cart below the threshold, help chat needs a checkout in progress). Exit intent with a cart counts as high risk. Types the shopper dismissed or already saw are skipped. A **holdout group** (10 % of sessions) lets us measure whether interventions really change conversion. |
+| Which action? | The store chooses **fixed rules**, a **random test** or **Thompson sampling** (learns from purchases). Every decision logs the options it had and the probability of its choice, so the effect of each action can be estimated later against the holdout and other policies can be replayed offline. |
+| Many stores | Each store (a *site*) has a public key, allowed origins, action switches, offers, button links, **signed webhooks** to its own backend, a product feed and its own model. A one-line script (`mira.js`) adds MIRA to any store; actions the store wants to show itself (for example its own chat) arrive as browser events. |
 | Latency | The fast path only touches Valkey and the in-process model. Saving to the database happens in the background through **NATS**. If the model is slow, simple rules are used instead. |
 | Uncertainty | No intervention until the shopper has done at least 5 things; the rule-based fallback is only allowed to show low-priority messages. |
-| Cost | Interventions cost the shopper's attention, so there is a 60 s cooldown, a maximum of 2 per session and no repeat of a dismissed type. |
+| Cost | Interventions cost the shopper's attention, so there is a 60 s cooldown, a maximum of 2 per session and no repeat of a type. Coupons cost money: single use, one per shopper per week, within a daily budget. Messages only state facts from the store (real stock, real cart counts, real delivery dates), never fake urgency. |
 
 The purpose of the project is to show a complete, measurable, production-style system — from the browser to the model and
 back — while keeping the code simple enough to explain line by line.
@@ -68,40 +72,85 @@ back — while keeping the code simple enough to explain line by line.
 
 **Demo store (shopper side)**
 - Product catalogue with 40 products in 5 categories, search, category filter and sorting
-- Product page with quantity selector, stock status and related products
+- Product page with quantity selector, honest stock status ("Only 8 left" at 10 or less), delivery dates and related products
 - Compare page (2–4 products side by side)
-- Cart with quantity changes, shipping calculation and free-shipping hint
-- Checkout with a simulated payment method (no personal data, no real payment) and an order confirmation page
+- Cart with quantity changes, shipping calculation and a free-shipping progress bar
+- Checkout through the API: server-side prices and stock, coupon codes, cash on delivery, UPI, card and card EMI
+  (simulated, from ₹3,000), the order-by time and the delivery window, and an order confirmation with the discount
+- Saved carts: a link that restores the cart on any device, emailed only with the shopper's consent
+- A rule-based help chat that answers from the store's real settings (delivery, shipping, returns, payment, coupons, cart)
+- A webhook receiver (`/api/mira/webhook`) that checks MIRA's signature and sends saved-cart and abandoned-cart emails
 
-**MIRA event SDK (inside the web app)**
-- Anonymous user id and a signed session token
+**Retention actions (chosen by MIRA)**
+
+| Action | When it can be used | What the shopper sees |
+|---|---|---|
+| Help chat | high risk, at checkout | the store's own chat opens with an offer to help |
+| Coupon | high risk, cart above the minimum, budget left | a single-use code, applied at checkout |
+| Save cart | high risk, items in the cart | a form to save the cart (email optional, with consent) |
+| Checkout or compare help | medium risk | a link to finish the order, or to compare the products viewed |
+| Payment and returns | medium risk, items in the cart | cash on delivery, UPI and cards, free returns, prices include GST |
+| Cheaper alternative | medium risk | a similar in-stock product at least 20 % cheaper |
+| Low stock | medium risk | the real number left (10 or less) |
+| Pay later / EMI | medium risk, cart above the EMI minimum | the store's EMI message |
+| Free-shipping progress | low risk, cart below the threshold | how much is missing and cheap in-stock add-ons with an Add button |
+| Free shipping unlocked | low risk, cart above the threshold | that this order ships free |
+| Delivery date | low risk, items in the cart | "order in the next 2 h 15 min, arrives Wed – Fri" |
+| Popular product | low risk | how many carts a product was added to this week (only 3 or more) |
+| Recommendation | low risk | similar products to the one viewed last |
+| Cart reminder | low risk | the items are still in the cart |
+
+**MIRA event SDK (inside the web app, and as `mira.js` for other stores)**
+- Anonymous user id, a site key and a signed session token
 - Event batching (every 5 s or 10 events), immediate sending of important events
 - gzip compression for larger batches, retries with exponential backoff, re-queueing while offline
-- Inactivity (idle) detection and a best-effort "session end" when the tab is closed
+- Inactivity (idle) detection, exit-intent detection and a best-effort "session end" when the tab is closed
+- `mira.js`: one script tag for any store; decisions also arrive as `mira:intervention` browser events, and actions a
+  store shows itself (for example its own chat) are sent only there
 
 **Backend (Go)**
 - Validation, size limits, gzip support, JWT authentication, rate limiting and duplicate-event protection
+- Sites: public keys, allowed origins (checked when a session starts), settings, product feeds and data kept per site
 - Live session state in Valkey, rebuilt from PostgreSQL when needed
 - Asynchronous persistence through NATS with retries
-- A sweeper that marks inactive sessions as abandoned
-- 24-feature engine, ONNX Runtime inference with timeout and rule-based fallback
-- Intervention policy (risk bands, actionability, evidence gate, cooldown, budget, holdout)
+- A sweeper that marks inactive sessions as abandoned, sends the `session.abandoned` webhook and deletes expired saved carts
+- 25-feature engine, ONNX Runtime inference with timeout and rule-based fallback
+- Model registry: a store's own models are kept in PostgreSQL, served per site, tested as a challenger on a share of new
+  sessions and rolled back with one click; site models can carry calibration and their own risk bands
+- Intervention policy: risk bands, exit intent, eligibility per action, evidence gate, cooldown, budget, holdout, and
+  rules / random / Thompson-sampling selection with logged propensities
+- Store endpoints: orders, coupons with a daily budget, saved carts, delivery estimate and the help assistant
+- A webhook outbox that signs every message (HMAC-SHA256 with a timestamp) and retries for up to about 3 hours
 
 **Machine learning (Python)**
-- A traffic simulator with 5 shopper personas that sends sessions through the real API
+- A traffic simulator with 5 shopper personas that sends sessions through the real API; each persona reacts differently
+  to each action, and most leavers show exit intent first
 - Leak-free training dataset built by replaying events
 - Logistic Regression vs Random Forest vs XGBoost comparison, plots and metrics
 - ONNX export with a correctness check, and a Go/Python feature-parity test
+- Real data: the public **REES46** e-commerce dataset is streamed and converted into the same events and features;
+  importers for **GA4 BigQuery exports** and **Segment** e-commerce events use the same converter
+- Pretraining on REES46, per-site fine-tuning (continued XGBoost training), Platt calibration, threshold choice and a
+  data-scarcity study, with upload to the API
+- Policy experiments (rules vs random vs Thompson sampling against a holdout), uplift per situation and action, and
+  off-policy estimates (IPS, SNIPS, direct method, doubly robust)
 
 **Admin dashboard**
-- Login, overview with KPIs, risk histogram, intervention outcomes, treated vs holdout comparison and live system metrics
+- Login and a site selector
+- Overview with KPIs, risk histogram, intervention outcomes, treated vs holdout comparison and live system metrics
 - Sessions explorer with filters, search and paging
-- Session detail with risk-over-time chart, event timeline, interventions and live state
-- Model page with metrics, confusion matrix, feature importance, policy settings and version history
+- Session detail with risk-over-time chart, event timeline, live state, and for every decision: the action, why, which
+  options it had, how it was chosen and with what probability, and the coupon if one was given
+- Learning page: purchases after each action against the holdout, per situation, with a "start learning again" button
+- Settings: demo mode, selection mode, every action on or off (or shown by the store's own page), offers, button links,
+  webhooks (secret, test event, delivery log), product feed, the script tag for the store, and new sites
+- Model page: which model serves the site, challenger tests, rollback, sessions by model, and the base model's metrics
 
 **Observability and testing**
 - Prometheus metrics endpoint and a Grafana dashboard (Docker Compose)
-- Go unit tests, integration tests, failure tests, Playwright end-to-end tests, k6 load test and Go benchmarks
+- Mailpit in Docker Compose to read the emails the demo store sends
+- Go unit tests, integration tests, failure tests, Playwright end-to-end tests, Python importer tests, k6 load test and
+  Go benchmarks
 
 ---
 
@@ -116,6 +165,9 @@ back — while keeping the code simple enough to explain line by line.
 | Messaging | NATS (core NATS) |
 | Database | PostgreSQL |
 | Machine learning | pandas, scikit-learn, XGBoost, ONNX, ONNX Runtime |
+| Real shopper data | REES46 multi-category store events (October 2019), streamed from data.rees46.com |
+| Email | nodemailer in the store's webhook receiver; Mailpit catches the emails locally |
+| SDK bundle | esbuild builds `mira.js` for other stores |
 | Authentication | JWT (HS256) — anonymous session tokens for shoppers, admin tokens for the dashboard |
 | Observability | Prometheus client, Prometheus, Grafana, structured JSON logs (`log/slog`) |
 | Testing | Go `testing`, miniredis, Playwright, k6 |
@@ -155,6 +207,8 @@ uploads, so no cloud file storage is needed.
 | `tailwindcss`, `@tailwindcss/postcss` | styling |
 | `typescript`, `@types/*` | type checking |
 | `eslint`, `eslint-config-next` | linting (also finds unused variables) |
+| `nodemailer` | the demo store's webhook receiver sends saved-cart and abandoned-cart emails over SMTP |
+| `esbuild` | bundles the SDK into `public/mira.js` for other stores (`npm run build:sdk`) |
 
 **npm — `tests/e2e/package.json`:** `@playwright/test` (browser tests) and `@types/node`.
 
@@ -182,15 +236,18 @@ uploads, so no cloud file storage is needed.
 ```text
  Browser  http://localhost:3000
    │  Next.js shop + admin dashboard  (container "web")
-   │  MIRA SDK: batches, gzip, retries, important events sent immediately
+   │  MIRA SDK: site key, batches, gzip, retries, exit intent; other stores load /mira.js
    ▼
  Go API  http://localhost:8080  (container "api")
-   ├─ validation · JWT · rate limit · duplicate check
-   ├─ FAST PATH ─► Valkey (session state) ─► 24 features ─► ONNX model ─► policy ─► response to the browser
+   ├─ validation · JWT · rate limit · duplicate check · site key and origin
+   ├─ FAST PATH ─► Valkey (session state) ─► 25 features ─► the site's ONNX model ─► policy ─► response
    ├─ ASYNC PATH ─► NATS ─► persistence worker (same process) ─► PostgreSQL
+   ├─ WEBHOOKS ─► outbox table ─► signed POST to the store's backend ─► web /api/mira/webhook ─► Mailpit (:8025)
    └─ :9091/metrics ─► Prometheus (:9090) ─► Grafana (:3001)
 
- Python (ml/, runs on your machine): simulator ─► API ;  PostgreSQL ─► dataset ─► training ─► ONNX file ─► API image
+ Python (ml/, runs on your machine):
+   simulator ─► API ;  PostgreSQL ─► dataset ─► training ─► ONNX file ─► API image
+   REES46 ─► base model ;  a site's sessions (or GA4 / Segment export) ─► fine-tuned model ─► upload to the API
 ```
 
 ### Production (free tier)
@@ -213,9 +270,12 @@ uploads, so no cloud file storage is needed.
 4. Events that were already processed (same `event_id`) are ignored.
 5. The new events update the state.
 6. The raw events are published to NATS (saved to PostgreSQL in the background).
-7. If the batch contains a "model event", the 24 features are calculated, the ONNX model gives a risk score
-   (with a 50 ms timeout and rule-based fallback), and the prediction is published to NATS.
-8. The policy decides whether to intervene. The decision is published to NATS; the browser gets the message only if
+7. If the batch contains a "model event" (including `EXIT_INTENT`), the 25 features are calculated, the session's
+   model (the site's own model, or the base model) gives a risk score (with a 50 ms timeout and rule-based fallback),
+   and the prediction is published to NATS.
+8. The policy checks the gates, finds the risk band, lists the eligible actions from the store's facts (catalogue,
+   stock, cart counts, delivery dates, coupon budget) and chooses one with the site's selection mode. For a coupon the
+   API first issues a real single-use code. The decision is published to NATS; the browser gets the message only if
    the session is not in the holdout group.
 9. The state is saved back to Valkey and a session snapshot is published.
 
@@ -223,7 +283,10 @@ uploads, so no cloud file storage is needed.
 
 `mira.events.raw`, `mira.events.session`, `mira.predictions` and `mira.interventions` are consumed by the persistence
 worker (queue group `mira-persistence`), which writes to PostgreSQL with up to 3 attempts. A sweeper runs every minute and
-marks sessions as `abandoned` after 30 minutes of inactivity (or 2 minutes after a `SESSION_END`).
+marks sessions as `abandoned` after 30 minutes of inactivity (or 2 minutes after a `SESSION_END`); for sessions with a
+cart it queues the `session.abandoned` webhook. A webhook dispatcher sends queued webhooks every 2 seconds and retries
+failed ones after 1 minute, 5 minutes, 30 minutes and 2 hours. Sites, the product catalogue and the learning statistics
+are cached in memory and refreshed every 30–60 seconds.
 
 ---
 
@@ -232,7 +295,7 @@ marks sessions as `abandoned` after 30 minutes of inactivity (or 2 minutes after
 ```text
 Mira Stream/
 ├── README.md                     this file
-├── docker-compose.yml            local stack: postgres, valkey, nats, api, web, prometheus, grafana (+ k6 profile)
+├── docker-compose.yml            local stack: postgres, valkey, nats, api, web, mailpit, prometheus, grafana (+ k6 profile)
 ├── Makefile                      shortcut commands (all of them are also listed as plain commands below)
 ├── render.yaml                   Render blueprint for deploying the Go API
 ├── .env.example                  variables for Docker Compose
@@ -253,57 +316,68 @@ Mira Stream/
 │   │       ├── respond/          small helpers for JSON error responses
 │   │       ├── middleware/       request logging, auth, rate limit, gzip/size limit, metrics, security headers
 │   │       ├── server/           router with all routes, health check
-│   │       ├── shop/             products, categories and store settings endpoints
+│   │       ├── sites/            sites, their settings and validation, and the in-memory site registry (+ tests)
+│   │       ├── shop/             catalogue, store settings, orders, coupons, saved carts, delivery estimate, help assistant (+ tests)
+│   │       ├── webhooks/         signed webhook outbox with retries (+ tests)
+│   │       ├── learning/         purchases after each action per site and situation, for the bandit
+│   │       ├── money/            rupee formatting with Indian digit grouping (+ tests)
 │   │       ├── events/           event struct, event types, batch validation (+ tests)
 │   │       ├── sessions/         session state and its update rules, Valkey store, SQL, sweeper (+ tests)
-│   │       ├── features/         the 24 features and the Go/Python parity test
-│   │       ├── inference/        ONNX model loading, rule-based fallback, predictor, model registry (+ tests)
-│   │       ├── policy/           intervention decision rules and message texts (+ tests)
-│   │       ├── ingest/           the fast path: create session, process a batch, intervention decisions
+│   │       ├── features/         the 25 features and the Go/Python parity test
+│   │       ├── inference/        ONNX model loading, fallback, predictor, calibration, base and site models (+ tests)
+│   │       ├── policy/           the action table, gates, selection (rules, random, Thompson sampling) and texts (+ tests)
+│   │       ├── ingest/           the fast path: create session, process a batch, store facts and intervention decisions
 │   │       ├── worker/           NATS subscribers that write to PostgreSQL
-│   │       ├── admin/            admin login, dashboard queries and handlers
+│   │       ├── admin/            admin login, dashboard queries, sites, learning and model handlers
 │   │       └── metrics/          counters, latency percentiles and the Prometheus handler (+ tests)
 │   │
 │   └── web/                      Next.js app (shop + SDK + admin)
 │       ├── Dockerfile            production image (standalone Next.js server)
-│       ├── .env.example          NEXT_PUBLIC_API_URL and the idle time
+│       ├── .env.example          API URL, site key, idle time, and the webhook receiver's secret and SMTP settings
+│       ├── scripts/build-sdk.mjs builds public/mira.js (generated, not in git) with esbuild
 │       ├── public/images/categories/   one SVG icon per product category
 │       └── src/
 │           ├── app/
 │           │   ├── layout.tsx, globals.css, icon.svg     root layout, Tailwind, site icon
-│           │   ├── (shop)/        store pages: catalog (page.tsx), product/[id], cart, checkout, order-success, compare
-│           │   └── admin/         dashboard pages: login, overview (page.tsx), sessions, sessions/[id], model
+│           │   ├── (shop)/        store pages: catalog, product/[id], cart, cart/restore/[token], checkout, order-success, compare
+│           │   ├── api/mira/webhook/  the store's webhook receiver (signature check, emails)
+│           │   └── admin/         dashboard pages: login, overview, sessions, sessions/[id], learning, settings, model
 │           ├── components/
 │           │   ├── common/        Loading and ErrorMessage
-│           │   ├── shop/          header, search, filters, product card/grid/image, cart row, order summary, …
-│           │   ├── mira/          MiraProvider (starts the SDK, tracks page views) and InterventionPopup
-│           │   └── admin/         nav, panels, stat cards, charts, tables
+│           │   ├── shop/          header, search, filters, product card/grid/image, cart row, order summary, help chat, …
+│           │   ├── mira/          MiraProvider, InterventionPopup, save-cart form, copy button
+│           │   └── admin/         nav, site selector, panels, charts, tables, settings, webhooks, models, integration snippet
 │           └── lib/
 │               ├── api.ts         API base URL, fetch helper and ApiError
 │               ├── useApi.ts      data/loading/error hook with optional polling
 │               ├── cart.ts        cart store (localStorage) and useCart()
 │               ├── lastOrder.ts   last order summary for the success page
 │               ├── pricing.ts, format.ts, types.ts
-│               ├── adminAuth.ts, adminTypes.ts      admin token handling and dashboard types
-│               └── mira/          the event SDK: ids, session, transport (gzip + retry), tracker, types
+│               ├── adminAuth.ts, adminTypes.ts, adminSite.ts   admin token, dashboard types, selected site
+│               ├── storeApi.ts, coupon.ts, chat.ts, actions.ts   session calls, remembered coupon, chat state, action names
+│               └── mira/          the event SDK: config, ids, session, transport, tracker, types, embed (mira.js)
 │
 ├── ml/                           Python machine learning (run commands from inside ml/)
 │   ├── requirements.txt, .env.example
-│   ├── src/                      config, database access, Python copy of the feature rules, dataset builder, parity fixture
-│   ├── simulator/                shopper personas and the traffic simulator
-│   ├── training/train.py         trains and compares the three models
-│   ├── evaluation/               evaluate.py (metrics, plots), study.py (calibration, thresholds, personas),
-│   │                             simulation_report.py (treated vs holdout) + reports/ (results.md, JSON, PNG plots)
+│   ├── src/                      config, database and admin API access, Python feature rules, dataset builder, parity fixture
+│   ├── simulator/                shopper personas (with responses per action) and the traffic simulator
+│   ├── training/                 train.py (three models on simulated data), pretrain.py (base model on REES46)
+│   ├── realdata/                 shared event converter, REES46 streaming import, GA4 and Segment importers, comparison
+│   ├── sites/finetune.py         fine-tunes the base model on one site, calibrates, picks thresholds, exports, uploads
+│   ├── evaluation/               evaluate.py, study.py, simulation_report.py, policy_experiment.py, policy_report.py
+│   │                             + reports/ (results.md, JSON, PNG plots)
 │   ├── export/export_onnx.py     converts the best model to ONNX and checks it
-│   ├── models/                   mira_risk_model.onnx + model_metadata.json (used by the API)
-│   └── data/                     dataset.csv and the simulator session logs (generated, not in git)
+│   ├── models/                   mira_risk_model.onnx + model_metadata.json (base model in the API image),
+│   │                             base/ (REES46 booster and report), sites/<site>/ (fine-tuned ONNX and metadata)
+│   ├── tests/                    importer and converter tests (python -m unittest)
+│   └── data/                     datasets and run logs (generated, not in git)
 │
-├── schemas/features.json         the ordered list of the 24 features shared by Go and Python
+├── schemas/features.json         the ordered list of the 25 features shared by Go and Python
 ├── infrastructure/               Prometheus config, Grafana data source, dashboard provider and dashboard JSON
 └── tests/
     ├── fixtures/feature_parity.json   events + expected features created by Python, checked by Go
     ├── integration/              black-box Go tests against the running stack (incl. failure tests)
-    ├── e2e/                      Playwright tests (shop, interventions, admin)
+    ├── e2e/                      Playwright tests (shop, interventions, retention flows, mira.js on another site, admin)
     └── load/events_load.js       k6 load test
 ```
 
@@ -314,14 +388,22 @@ Mira Stream/
 | `apps/api/cmd/api/main.go` | Starts the API: loads config, connects to PostgreSQL/Valkey/NATS, creates the schema, loads the model, starts the worker, the sweeper and both HTTP servers. |
 | `apps/api/internal/ingest/service.go` | The heart of the fast path — processes one batch of events from start to finish. |
 | `apps/api/internal/sessions/state.go` | How each event changes the session state (the same rules exist in `ml/src/features.py`). |
-| `apps/api/internal/features/features.go` | Turns the session state into the 24 model features. |
+| `apps/api/internal/features/features.go` | Turns the session state into the 25 model features. |
 | `apps/api/internal/inference/predictor.go` | Runs the ONNX model with a timeout and falls back to rules when needed. |
-| `apps/api/internal/policy/policy.go` | Decides whether and how to intervene. |
+| `apps/api/internal/inference/models.go` | Keeps the base model and every site's own models, and picks one per session. |
+| `apps/api/internal/policy/policy.go` | The action table: which actions fit the moment, the gates and the risk bands. |
+| `apps/api/internal/policy/selection.go` | Rules, random and Thompson-sampling selection with propensities. |
+| `apps/api/internal/ingest/interventions.go` | Gathers the store facts, asks the policy, issues coupons and logs the decision. |
+| `apps/api/internal/sites/model.go` | Site settings, defaults for new sites and the demo store, and validation. |
+| `apps/api/internal/webhooks/outbox.go` | Signs and sends webhooks with retries. |
 | `apps/api/internal/database/schema.go` | All tables and indexes (created automatically on start). |
 | `apps/web/src/lib/mira/tracker.ts` | The browser SDK: queue, batching, idle detection, flushing and intervention callbacks. |
 | `apps/web/src/components/mira/InterventionPopup.tsx` | Shows an intervention and reports shown / clicked / dismissed. |
+| `apps/web/src/lib/mira/embed.ts` | The `mira.js` script for other stores. |
 | `ml/simulator/simulate_traffic.py` | Creates realistic sessions through the real API. |
 | `ml/training/train.py` and `ml/export/export_onnx.py` | Train, compare, pick and export the model. |
+| `ml/realdata/rees46.py` and `ml/sites/finetune.py` | Real data import, and fine-tuning a model for one site. |
+| `ml/evaluation/policy_report.py` | Compares selection modes and replays policies offline. |
 
 ---
 
@@ -401,19 +483,27 @@ Never commit real secrets. The `.env.example` files only contain harmless exampl
 | `INTERVENTION_COOLDOWN_SECONDS` | `60` | minimum gap between interventions |
 | `MAX_INTERVENTIONS_PER_SESSION` | `2` | intervention budget |
 | `MIN_EVENTS_FOR_INTERVENTION` | `5` | minimum shopper actions before any intervention |
-| `HOLDOUT_PERCENT` | `10` | share of sessions in the holdout group (0–50) |
+| `HOLDOUT_PERCENT` | `10` | share of sessions in the holdout group (0–50); demo mode uses 0 for its site |
+| `LEARNING_DELAY_SECONDS` | `300` | a decision's outcome only counts for the bandit after this long, so purchases do not count before abandonments are closed |
+| `DEMO_WEBHOOK_URL` / `DEMO_WEBHOOK_SECRET` | empty | webhook URL and secret (≥ 32 characters) for the demo store; set both or neither |
 | `METRICS_PORT` | `9091` | private port for `/metrics` |
 
 ### Web app (`apps/web/.env.local`, Vercel, Compose build args)
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NEXT_PUBLIC_API_URL` | `http://localhost:8080` | API base URL as seen by the browser (built into the bundle) |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8080` | API base URL as seen by the browser (built into the bundle and into `mira.js`) |
+| `NEXT_PUBLIC_MIRA_SITE_KEY` | `pk_demo_store` | the demo store's site key |
 | `NEXT_PUBLIC_MIRA_IDLE_SECONDS` | `30` | seconds without activity before the SDK sends `IDLE` |
+| `MIRA_WEBHOOK_SECRET` | empty | server-only; the demo site's webhook secret (same value as `DEMO_WEBHOOK_SECRET`). Without it the receiver answers 503 |
+| `SMTP_URL` | empty | server-only; for example `smtp://mailpit:1025`. Without it webhooks are accepted but no email is sent |
+| `STORE_URL` | the request's origin | server-only; public store URL used in email links |
+| `MAIL_FROM` | `MIRA Store <no-reply@localhost>` | server-only; sender of the emails |
 
 ### Docker Compose (`.env` in the repository root)
 `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MIRA_IDLE_SECONDS`,
-`JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, the rate limits, the policy variables and `GRAFANA_ADMIN_PASSWORD`.
+`JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, the rate limits, the policy variables, `GRAFANA_ADMIN_PASSWORD` and
+`DEMO_WEBHOOK_SECRET` (optional; when set, Compose connects the API to the web container's webhook receiver and Mailpit).
 Compose builds the internal URLs itself (for example `DATABASE_URL=postgres://…@postgres:5432/…`). Use only letters and
 digits in the local Postgres password.
 
@@ -422,6 +512,7 @@ digits in the local Postgres password.
 |---|---|
 | `DATABASE_URL` | PostgreSQL to read sessions and events from (e.g. `postgresql://mira:…@localhost:5432/mira`) |
 | `API_URL` | API used by the simulator (default `http://localhost:8080`) |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | admin login used by the policy experiments and by `sites.finetune --register` |
 
 ### Tests
 `API_URL`, `WEB_URL`, `DATABASE_URL`, `VALKEY_URL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `RATE_LIMIT_EVENTS_PER_MINUTE`,
@@ -439,6 +530,7 @@ docker compose up --build
 - Shop: http://localhost:3000 · Admin: http://localhost:3000/admin
 - API health: http://localhost:8080/health · Metrics: http://localhost:9091/metrics
 - Prometheus: http://localhost:9090 · Grafana: http://localhost:3001 (user `admin`, password `GRAFANA_ADMIN_PASSWORD`)
+- Mailpit (emails sent by the demo store): http://localhost:8025
 
 ### Infrastructure in Docker, apps on your machine
 ```bash
@@ -485,6 +577,31 @@ python -m evaluation.simulation_report --log-file data/holdout_experiment.csv   
 The report compares conversion with a z-test and Fisher's exact test and saves `holdout_experiment.json`. The
 latest results are summarised in `ml/evaluation/reports/results.md`.
 
+**Which action works (policy experiments):** start the API with `HOLDOUT_PERCENT=20`, `SESSION_END_GRACE_MINUTES=0`,
+`LEARNING_DELAY_SECONDS=90` and high rate limits, put `ADMIN_USERNAME` / `ADMIN_PASSWORD` in `ml/.env`, then:
+```bash
+python -m evaluation.policy_experiment --selection random --seed 101 --log-file data/policy_random.csv
+python -m evaluation.policy_experiment --selection bandit --seed 202 --log-file data/policy_bandit.csv
+python -m evaluation.policy_experiment --selection rules  --seed 303 --log-file data/policy_rules.csv
+python -m evaluation.policy_report --random-log data/policy_random.csv --bandit-log data/policy_bandit.csv --rules-log data/policy_rules.csv
+```
+Each run switches the demo site's selection mode and restarts its learning window, so the bandit learns from its own
+run only. The report saves `policy_experiment.json`.
+
+**Real data and per-site models:**
+```bash
+python -m realdata.rees46                  (streams the start of the public REES46 October 2019 file, about 2.4 M events)
+python -m training.pretrain                (base XGBoost model → models/base/)
+python -m sites.finetune --site demo --register --activate
+python -m realdata.compare                 (real vs simulated sessions)
+python -m unittest discover -s tests -t .  (importer tests)
+```
+`sites.finetune` reads the site's finished sessions from PostgreSQL. A store can bring its own history instead:
+`--source ga4 --input events.jsonl` (a BigQuery export of the GA4 `events_*` table as JSON lines) or
+`--source segment --input tracks.jsonl` (Segment page and e-commerce track calls), with `--currency-rate` to convert
+prices to rupees. With `--register` the model is uploaded to the API (`--api-url` for another server); `--activate`
+serves it right away. The admin's Model page can also test it as a challenger or roll it back.
+
 ---
 
 ## 10. Scripts and commands
@@ -506,7 +623,8 @@ latest results are summarised in `ml/evaluation/reports/results.md`.
 | `make load` | `docker compose --profile load run --rm k6` | k6 load test |
 | `make bench` | `go test -run xxx -bench=. -benchmem ./internal/features ./internal/policy ./internal/inference` | Go benchmarks |
 
-**npm scripts (`apps/web`):** `dev`, `build`, `start`, `lint`. **npm scripts (`tests/e2e`):** `test`, `report`.
+**npm scripts (`apps/web`):** `dev` and `build` (both build `mira.js` first), `build:sdk`, `start`, `lint`.
+**npm scripts (`tests/e2e`):** `test`, `report`. **Python tests (`ml`):** `python -m unittest discover -s tests -t .`.
 
 ---
 
@@ -560,7 +678,12 @@ products; DevTools shows `POST /api/v1/events → 200` without CORS errors; the 
   the local Compose stack gives an estimate. On 3 Dec 2026 the API container used 88 MiB when idle and about 95 MiB and
   0.16 of a CPU core under the k6 load (39 requests/s), so memory is not a concern and the CPU limit only matters for
   sustained traffic.
-- Training always happens locally; the model travels inside the Docker image.
+- Training always happens locally; the base model travels inside the Docker image.
+- A site's own model is uploaded to the running API (`python -m sites.finetune --site demo --register --activate
+  --api-url https://<your-api>.onrender.com`) and stored in PostgreSQL, so it survives redeploys without a new image.
+- Webhooks for the demo store are optional. To use them, set the same random secret as `DEMO_WEBHOOK_SECRET` on Render
+  and `MIRA_WEBHOOK_SECRET` on Vercel, and `DEMO_WEBHOOK_URL=https://<your-web>.vercel.app/api/mira/webhook` on Render.
+  Without `SMTP_URL` the receiver accepts webhooks but sends no email.
 
 ---
 
@@ -572,14 +695,27 @@ policy decision → (maybe) intervention shown in the browser → shown/clicked/
 dashboard.
 
 **Shopper workflow**
-open the store → search / filter / sort → open a product → add to cart → view cart → checkout → choose a (simulated)
-payment method → place order → confirmation. If the shopper hesitates (for example stays idle with items in the cart), a
-reminder, free-shipping note, recommendation or help message may appear once in a while.
+open the store → search / filter / sort → open a product → add to cart → view cart → checkout → enter or keep a coupon →
+choose a (simulated) payment method → place order (the API checks prices, stock and the coupon) → confirmation. If the
+shopper hesitates or moves to leave, MIRA may step in once in a while, for example:
+- exit intent with a ₹5,499 cart → a 5 % coupon → "Apply at checkout" → the discount appears in the order summary
+- a ₹599 cart → "You are ₹400 away from free shipping" with three cheap add-ons and an Add button
+- moving to leave at checkout → the store's own help chat opens and answers delivery, returns and payment questions
+- moving to leave with a cart → "Save my cart" → a restore link, emailed only after the shopper ticks the consent box;
+  if the shopper does not come back, the store sends one reminder when the session is closed as abandoned
 
 **Admin (owner) workflow**
-open `/admin` → log in → overview (KPIs, risk histogram, intervention outcomes, treated vs holdout, live metrics) →
-sessions list (filter, search, paging) → session detail (risk over time, events, interventions, live features) → model
-page (metrics, confusion matrix, feature importance, policy settings) → logout.
+open `/admin` → log in → pick a site → overview (KPIs, risk histogram, intervention outcomes, treated vs holdout, live
+metrics) → sessions list → session detail (risk over time, events, every decision with its options and probability,
+live features) → learning (purchases after each action vs the holdout) → settings (actions, selection mode, demo mode,
+offers, links, webhooks, product feed, script tag, new sites) → model page (serve, test as challenger or roll back a
+site model; base model metrics) → logout.
+
+**Adding another store**
+Admin → Settings → *Add a site* (name and origin) → copy the script tag into the store's pages → send product and cart
+events with `mira.track(...)` → upload the product feed for product-based actions → switch on actions, set the links and
+offers → optionally set a webhook URL and secret for the store's backend → after enough sessions, fine-tune and upload a
+model for the store.
 
 **Authentication**
 - *Shoppers* are anonymous. The SDK creates an `anon_…` id in `localStorage`, calls `POST /api/v1/sessions` and gets a
@@ -597,8 +733,20 @@ The search text, category and sort order live in the URL (`/?q=&category=&sort=`
 `GET /api/v1/products` with the same values; the API validates them and builds one parameterized SQL query.
 
 **Intervention workflow**
-risk band (low / medium / high) → evidence, budget and cooldown checks → list of actions that make sense right now →
-skip dismissed types → decision stored (holdout sessions do not see it) → popup → outcome events → dashboard.
+evidence, budget and cooldown checks → risk band (low / medium / high; exit intent with a cart → high) → the actions
+that fit right now and are switched on → skip dismissed or already-used types → choose (rules, random or Thompson
+sampling) → for a coupon, issue a code → decision stored with its options and probability (holdout sessions do not see
+it) → popup, or the store's own UI for actions it shows itself → outcome events → learning statistics → dashboard.
+
+**Learning workflow**
+every shown decision and whether the session ended in a purchase → after `LEARNING_DELAY_SECONDS`, counted per site,
+situation (stage and risk band) and action → Thompson sampling picks the actions that led to purchases more often, while
+still trying the others (at least 5 % random) → the Learning page compares each action with the holdout.
+
+**Model workflow for one store**
+the store's sessions (or a GA4 / Segment export) → features → continued training of the REES46 base model → Platt
+calibration and risk bands on the store's validation sessions → ONNX export and check → upload → serve, or test as a
+challenger on a share of new sessions → compare sessions by model on the Model page → keep or roll back.
 
 **ML training workflow**
 simulator → sessions and events in PostgreSQL → dataset (one row per event, only past information) → group split by
@@ -618,9 +766,15 @@ the version.
 | `GET /api/v1/products/:id` | none | one product |
 | `GET /api/v1/products/:id/related` | none | 4 products from the same category |
 | `GET /api/v1/categories` | none | categories with product counts |
-| `GET /api/v1/store/settings` | none | currency, free-shipping threshold and shipping fee |
-| `POST /api/v1/sessions` | IP rate limit | `{anonymous_user_id}` → `{session_id, token, expires_at}` |
+| `GET /api/v1/store/settings` | none | currency, free-shipping threshold, shipping fee, returns, EMI minimum, payment methods |
+| `GET /api/v1/store/delivery-estimate` | none | minutes left before the dispatch cut-off and the delivery window |
+| `POST /api/v1/store/assistant` | IP rate limit (30/min) | `{message, cart_value}` → `{reply, suggestions}` from the help assistant |
+| `GET /api/v1/saved-carts/:token` | none | a saved cart with today's prices and stock |
+| `POST /api/v1/sessions` | IP rate limit | `{anonymous_user_id, site_key}` → `{session_id, token, expires_at}`; without a key the session belongs to the demo store; a browser origin must be allowed for the site |
 | `POST /api/v1/events` | session JWT | batch of 1–50 events → `{accepted, duplicates, intervention}` |
+| `POST /api/v1/orders` | session JWT | `{items, payment_method, coupon_code}` → the order with server-side totals; reduces stock and uses the coupon |
+| `POST /api/v1/coupons/check` | session JWT | `{code, subtotal}` → `{coupon, discount}` |
+| `POST /api/v1/saved-carts` | session JWT | `{items, email, consent}` → `{token, items, cart_value, expires_at}`; with consent the site's backend gets `cart.saved` |
 | `POST /api/v1/admin/login` | IP rate limit (5/min) | `{username, password}` → `{token, expires_at, username}` |
 | `GET /api/v1/admin/me` | admin JWT | who is logged in |
 | `GET /api/v1/admin/overview?range=1h\|24h\|7d\|30d` | admin JWT | dashboard numbers and charts |
@@ -628,7 +782,15 @@ the version.
 | `GET /api/v1/admin/sessions/:id` | admin JWT | events, predictions and interventions of one session |
 | `GET /api/v1/admin/sessions/:id/live` | admin JWT | current Valkey state and features |
 | `GET /api/v1/admin/metrics` | admin JWT | latency percentiles, counters and rates |
-| `GET /api/v1/admin/model` | admin JWT | model versions, metrics and policy settings |
+| `GET /api/v1/admin/model?site=` | admin JWT | base and site model versions, which one serves the site, sessions by model, policy settings |
+| `POST /api/v1/admin/models` | admin JWT | `{site_id, metadata, onnx}` (base64) → stores a site model after loading and testing it |
+| `PUT /api/v1/admin/sites/:id/models` | admin JWT | `{active, challenger, challenger_percent}` → serve, test or roll back models |
+| `GET /api/v1/admin/actions` | admin JWT | the 14 actions in rule order with their minimum risk band |
+| `GET` / `POST /api/v1/admin/sites`, `PUT /api/v1/admin/sites/:id` | admin JWT | list, create and update sites (name, origins, settings, webhook URL) |
+| `POST /api/v1/admin/sites/:id/webhook-secret` | admin JWT | create a new webhook secret (shown once) |
+| `POST /api/v1/admin/sites/:id/webhook-test`, `GET …/webhooks` | admin JWT | queue a test event; list the last 50 deliveries |
+| `PUT /api/v1/admin/sites/:id/products` | admin JWT | upload a product feed (1–500 products) |
+| `GET /api/v1/admin/sites/:id/learning`, `POST …/learning/restart` | admin JWT | outcomes per situation and action; start learning again from now |
 | `GET /metrics` (port 9091) | private port | Prometheus metrics |
 
 Example event batch:
@@ -653,18 +815,29 @@ Example response with an intervention:
   "accepted": 1,
   "duplicates": 0,
   "intervention": {
-    "intervention_id": "int_0a1b2c3d4e5f60718293a4b5",
-    "type": "REMINDER", "priority": "low",
-    "title": "Your items are waiting", "message": "Your selected items are still in your cart.",
-    "cta_label": "Go to cart", "cta_url": "/cart"
+    "intervention_id": "int_c61e1521878fcb366fd4b458",
+    "type": "COUPON", "priority": "high", "channel": "popup",
+    "title": "5% off this order",
+    "message": "Use code SAVE5-6JVASK at checkout to save up to ₹300. It works once and expires in 30 minutes.",
+    "cta_label": "Apply at checkout", "cta_url": "/checkout?coupon=SAVE5-6JVASK", "cta_action": "link",
+    "products": [],
+    "coupon": { "code": "SAVE5-6JVASK", "percent": 5, "max_discount": 300, "min_cart": 1499, "expires_at": "2026-12-06T01:53:11+05:30" }
   }
 }
 ```
+`channel` is `host` when the store shows the action itself; `cta_action` is `link`, `open_chat` or `save_cart`.
+
+**Webhooks.** MIRA sends `POST` requests with a JSON envelope `{delivery_id, event, site_id, created_at, data}` and the
+headers `X-Mira-Event` and `X-Mira-Signature: t=<unix time>,v1=<hex HMAC-SHA256(secret, "<t>." + body)>`. Events:
+`intervention.decided` (a shown decision), `cart.saved` (a consented email and the restore path), `session.abandoned`
+(a session with a cart closed as abandoned; the saved cart and email only if the shopper consented) and `test`. Answer
+with a 2xx status; other answers are retried.
 Errors always look like `{"error": "message"}` (400 invalid input, 401 no/invalid token, 403 wrong role, 404 not found,
 409 `session_closed`, 413 body too large, 429 rate limited with `Retry-After`, 500 unexpected).
 
 Event types: `SESSION_START`, `PAGE_VIEW`, `PRODUCT_VIEW`, `SEARCH`, `PRODUCT_CLICK`, `ADD_TO_CART`, `REMOVE_FROM_CART`,
-`CART_UPDATE`, `CHECKOUT_START`, `CHECKOUT_EXIT`, `PURCHASE`, `IDLE`, `SESSION_END`, `INTERVENTION_SHOWN`,
+`CART_UPDATE`, `CHECKOUT_START`, `CHECKOUT_EXIT`, `PURCHASE` (payment `cod`, `upi`, `card` or `emi`), `IDLE`,
+`SESSION_END`, `EXIT_INTENT` (metadata `signal`: `pointer` or `tab_hidden`), `INTERVENTION_SHOWN`,
 `INTERVENTION_CLICKED`, `INTERVENTION_DISMISSED`.
 
 ---
@@ -673,22 +846,27 @@ Event types: `SESSION_START`, `PAGE_VIEW`, `PRODUCT_VIEW`, `SEARCH`, `PRODUCT_CL
 
 | Table | What it stores |
 |---|---|
-| `products` | the 40 demo products (id, name, category, price in rupees, description, rating, stock) |
-| `sessions` | one row per shopping session: start, last seen, end, status (`active` / `converted` / `abandoned`), total events, cart value, holdout flag |
+| `sites` | one row per store: key, allowed origins, settings (JSON), webhook URL and secret |
+| `products` | each site's catalogue (the demo store's 40 products, and uploaded feeds); stock goes down with orders and is topped up to the seed level on start |
+| `sessions` | one row per shopping session: site, start, last seen, end, status (`active` / `converted` / `abandoned`), total events, cart value, holdout flag, assigned model |
 | `events` | every event: client time (`event_time`) and server time (`received_at`), page, product, JSON metadata |
 | `predictions` | every risk score with trigger event, model version, fallback flag and latency |
-| `interventions` | every intervention decision (type, priority, reason, risk, holdout) and its outcome (shown, clicked, dismissed) |
-| `model_versions` | trained models with metrics, feature names and which one is active |
+| `interventions` | every decision (type, priority, reason, risk, holdout, trigger event, eligible actions, propensity, selection mode, segment, channel) and its outcome (shown, clicked, dismissed) |
+| `model_versions` | the base model and site models with metrics, feature names, and for site models the ONNX file and metadata (calibration, thresholds) |
+| `coupons` | issued coupons: code, site, session, shopper, discount, minimum cart, expiry, redemption |
+| `orders` | placed orders with line items, totals, discount, payment method and coupon |
+| `saved_carts` | saved carts with a random token, items and (only with consent) an email; deleted after 7 days |
+| `webhook_deliveries` | the webhook outbox: event, payload, status, attempts, last answer |
 
 **Session state in Valkey** (`session:{id}`, JSON, 30 min TTL): counters for page views, product views, clicks, searches,
 idle events and cart changes, the unique viewed products, cart items and value, checkout start, timestamps of the last
 activity / product view / cart change, the latest risk and model version, the holdout flag and the intervention history.
 
-**The 24 features** (the same formulas in Go and Python, based on event time so they are reproducible):
+**The 25 features** (the same formulas in Go and Python, based on event time so they are reproducible):
 `session_duration_sec`, `event_count`, `events_per_minute`, `page_views`, `products_viewed`, `unique_products`,
 `product_repetition`, `click_count`, `search_count`, `searches_per_minute`, `cart_items`, `cart_value`,
 `cart_additions`, `cart_removals`, `cart_changes`, `cart_instability`, `checkout_started`, `checkout_duration_sec`,
-`checkout_exits`, `idle_count`, `time_since_last_activity_sec`, `time_since_product_view_sec`,
+`checkout_exits`, `idle_count`, `exit_intents`, `time_since_last_activity_sec`, `time_since_product_view_sec`,
 `time_since_cart_change_sec`, `session_stage`.
 
 ---
@@ -733,6 +911,35 @@ activity / product view / cart change, the latest risk and model version, the ho
 - **Weak point:** inside one persona the model can hardly separate buyers from abandoners (ROC-AUC 0.50–0.60). Most of
   its skill comes from recognising the persona.
 
+**Real shopper data and a model per store**
+- **Source:** the public REES46 multi-category store events (October 2019). `realdata.rees46` streams the start of the
+  file (no copy is kept), keeps every session with a cart and 10 % of the browsing sessions with at least three views,
+  and stops at 40,000 sessions.
+- **Conversion to MIRA events:** a view becomes `PAGE_VIEW` + `PRODUCT_VIEW`, a cart event `ADD_TO_CART` (with the
+  running cart total in rupees), a removal `REMOVE_FROM_CART` and the first purchase ends the session as converted. A
+  gap of more than 30 s adds one `IDLE`, exactly as the SDK would. The same converter handles GA4 and Segment exports.
+- **Base model:** XGBoost with early stopping on the REES46 sessions (same features, same session split).
+- **Fine-tuning for one store:** `sites.finetune` builds the store's dataset (from MIRA's database or an export),
+  continues training the base model on it (XGBoost training continuation, early stopping on the store's validation
+  sessions) and also trains a model only on the store's data. The better one on validation PR-AUC is deployed. Platt
+  scaling is fitted on the validation sessions and kept only if it lowers the validation Brier score. The risk bands
+  come from the same threshold study as above, on the store's own validation sessions.
+- **Data scarcity:** the same comparison is repeated with 2, 5, 10, 25, 50 and 100 % of the store's training sessions
+  (three random draws for the small shares), to show how much store data is needed and when pretraining helps.
+- **Serving:** the ONNX file and its metadata (features, calibration, risk bands) are uploaded to the API, stored in
+  PostgreSQL and loaded at start-up. New sessions of the store are scored by the store's model, a challenger can take a
+  share of new sessions, and the Model page compares sessions by model.
+
+**Learning which action works**
+- Every decision stores the eligible actions, the chosen one, the probability of choosing it (the propensity), the
+  selection mode and the situation: the session stage (browsing, cart, checkout) and the risk band.
+- The bandit keeps a Beta(1 + purchases, 1 + non-purchases) estimate per site, situation and action, counting only
+  shown decisions in finished sessions that are older than `LEARNING_DELAY_SECONDS`. It picks an action by Thompson
+  sampling and explores at random 5 % of the time; its propensity is estimated from 200 sampled draws.
+- The random test logs propensity 1/k for k eligible actions. From those logs, `evaluation.policy_report` estimates the
+  value of other policies offline (inverse propensity scoring, its self-normalised version, the direct method and the
+  doubly robust estimate, with the reward model and learned policies fitted on the other half of the data).
+
 ---
 
 ## 16. Measured results
@@ -776,16 +983,21 @@ More details are in `ml/evaluation/reports/results.md`.
 
 | Suite | How to run | What it covers |
 |---|---|---|
-| Go unit tests | `make test` (or `go test ./...` in `apps/api` with CGO) | validation, session state, tokens, rate limit, duplicate check, gzip, features, Go/Python parity, fallback, predictor, policy, metrics, production config |
-| Integration tests | `cd tests/integration && go test -count=1 -v ./...` with the stack running | storage in Valkey and PostgreSQL, duplicates, gzip, invalid requests (400/401/403/413), rate limit (429), purchase → 409, predictions, no intervention for a closing page, intervention outcomes, admin auth on every admin route |
+| Go unit tests | `make test` (or `go test ./...` in `apps/api` with CGO) | validation, session state, tokens, rate limit, duplicate check, gzip, features, Go/Python parity, fallback, predictor, calibration, site models loaded from bytes, policy (every action's rule, exit intent, gates, rules / random / Thompson sampling and their propensities), site settings validation, delivery dates, coupons, help assistant, catalogue facts, webhook signatures, abandoned-cart payload, metrics, production config |
+| Integration tests | `cd tests/integration && go test -count=1 -v ./...` with the stack running | storage in Valkey and PostgreSQL, duplicates, gzip, invalid requests (400/401/403/413), rate limit (429), purchase → 409, predictions, no intervention for a closing page, intervention outcomes, admin auth on every admin route, site key and origin checks, exit intent and the decision log, orders with server prices, stock and coupons, saved carts, the assistant, a partner site with a product feed and a signed webhook received by the test, and a site model uploaded, assigned and used for new sessions |
 | Failure tests | same with `MIRA_FAILURE_TESTS=1` | Valkey stopped → API still answers and data is stored; NATS stopped → events arrive after restart |
-| End-to-end | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | shopping and checkout, a new visit recorded right away, offline → events delivered later, intervention click and dismiss, admin login and pages |
+| End-to-end | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | shopping and checkout, a new visit recorded right away, offline → events delivered later, intervention click and dismiss, exit intent → coupon → discounted order, saved cart opened on another device, MIRA opening the store's help chat, free-shipping add-on from the popup, `mira.js` on another site's page, admin login and pages |
+| Python | `cd ml && python -m unittest discover -s tests -t .` | the shared event converter, REES46 rows, GA4 and Segment importers |
 | Load | `make load` (or `k6 run tests/load/events_load.js`) | throughput, p95 latency and error rate |
 | Benchmarks | `make bench` | feature extraction, policy decision, prediction |
 
 **Test mode:** some tests need an intervention quickly. Start the API with `RISK_LOW_THRESHOLD=0.05`,
 `MIN_EVENTS_FOR_INTERVENTION=3`, `HOLDOUT_PERCENT=0` and keep `RATE_LIMIT_EVENTS_PER_MINUTE=120` for the flood test; for
 the load test raise both rate limits. Put `ADMIN_USERNAME`/`ADMIN_PASSWORD` in the environment for the admin tests.
+The retention and `mira.js` end-to-end tests switch the demo site (or a test site) to demo mode with one action on, and
+put the demo site's settings back afterwards. When the API runs in Docker, set `MIRA_WEBHOOK_HOST=host.docker.internal`
+so the API can reach the integration test's webhook receiver. Orders in the tests lower the stock; the API tops it up
+to the seed level when it starts.
 Admin logins are limited to five per minute per IP address, so wait a minute between the integration tests and the
 end-to-end admin test; otherwise the admin test's login can get `429`.
 
@@ -793,11 +1005,17 @@ end-to-end admin test; otherwise the admin test's login can get `429`.
 
 ## 18. Assumptions
 
-- All training data is **synthetic** — generated by the simulator with five shopper personas.
-- The store is a simulator: prices are in Indian rupees, there are no real payments and checkout collects no personal data.
+- The base model in the API image is trained on **synthetic** data from the simulator with five shopper personas. The
+  pretrained model uses **real** REES46 sessions; a site's own model is fine-tuned on that site's sessions.
+- REES46 prices are in US dollars and are converted at ₹71 per dollar (October 2019). REES46 has no searches or
+  checkout steps, so those features are zero for its sessions; idle periods are added from the time gaps, exactly as the
+  SDK would send them.
+- The store is a simulator: prices are in Indian rupees and there are no real payments. Checkout collects no personal
+  data; an email is only stored when a shopper saves a cart and ticks the consent box, and it is deleted after 7 days.
 - The shopper's cart is kept in the browser (`localStorage`); the behavioral data is what matters and that goes to the database.
-- In the simulator, clicking an intervention can turn some abandoning shoppers into buyers (15 %). This effect is made up
-  so that the treated-vs-holdout measurement can be demonstrated.
+- In the simulator, each persona has its own click and conversion probability for each action (for example a coupon
+  rescues 40 % of the cart abandoners who click it, help chat 35 % of the checkout hesitators), and a modal can drive 5 %
+  of focused buyers away. These numbers are made up so that the measurement and the learning loop can be demonstrated.
 
 ## 19. Limitations
 
@@ -813,18 +1031,34 @@ end-to-end admin test; otherwise the admin test's login can get `429`.
 - A visit that is closed before the API has created its session (for example during a Render cold start) is not
   recorded, because events can only be sent with a session token.
 - Behind Render's proxy the per-IP rate limit is best effort; the per-session limit cannot be bypassed.
-- The model is only as good as the synthetic data (ROC-AUC ≈ 0.67) and has never seen real shoppers. Inside one persona
-  it can hardly separate buyers from abandoners.
-- The treated-vs-holdout comparison only measures the effect that the simulator was programmed to have. It is not a
-  causal proof for real shoppers.
+- The base model is only as good as the synthetic data (ROC-AUC ≈ 0.67). Inside one persona it can hardly separate
+  buyers from abandoners.
+- The REES46 model transfers poorly to the simulated store as it is (the stores behave differently, see §16); its value
+  is as a starting point that a store's own data then fine-tunes.
+- The treated-vs-holdout comparison, the uplift per action and the bandit's learning only measure the effects that the
+  simulator was programmed to have. They show that the measurement and the learning work; they are not causal proof for
+  real shoppers.
+- The bandit learns per situation (stage and risk band), not per shopper, and only from purchases in the same session;
+  a saved cart that leads to a purchase days later is not counted.
+- Coupons, saved carts, delivery dates and the help chat need the store's own backend. For the demo store this is the
+  same API; another store gets the decision (popup, browser event or webhook) and must implement the action itself.
+- Product-based actions for another store need its product feed; stock and prices are only as fresh as the last upload.
+- Shopify's abandoned-checkout API only has checkouts with contact details, not a click stream, so there is no Shopify
+  importer; GA4, Segment and MIRA's own events are supported.
 - The API runs as a single instance; the sweeper and metrics assume that.
 - Running the Go API outside Docker needs CGO and the ONNX Runtime library.
 
 ## 20. Future work
 
-Edge inference in the browser, uplift / causal modelling, online learning and automatic retraining, NATS JetStream,
-richer sequence models, reinforcement-learning policies and distributed session state — all intentionally left out of
-this minor project.
+Done in December: per-action uplift against the holdout, a learning (bandit) policy, real-data pretraining and per-store
+fine-tuning. Still open:
+- Individual uplift models (T- or X-learners on the features at decision time) and contextual bandits on more than the
+  stage and risk band
+- Rewards that include later purchases from saved carts and recovery emails
+- Automatic retraining and promotion of a challenger when it wins, and federated training across stores without
+  sharing raw data
+- An LLM-based help chat as an option next to the rule-based one
+- Edge inference in the browser, richer sequence models, NATS JetStream and distributed session state
 
 ## 21. Free third-party services
 
