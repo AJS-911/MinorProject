@@ -149,7 +149,7 @@ func (q *Queries) treatmentGroups(ctx context.Context, siteID string, since time
 
 func (q *Queries) activeModel(ctx context.Context) (*ModelSummary, error) {
 	var model ModelSummary
-	err := q.db.QueryRow(ctx, "SELECT version, algorithm FROM model_versions WHERE is_active").
+	err := q.db.QueryRow(ctx, "SELECT version, algorithm FROM model_versions WHERE is_active AND site_id IS NULL").
 		Scan(&model.Version, &model.Algorithm)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -254,20 +254,40 @@ func (q *Queries) sessionInterventions(ctx context.Context, sessionID string) ([
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[InterventionRecord])
 }
 
-func (q *Queries) ModelVersions(ctx context.Context) ([]ModelVersion, error) {
+func (q *Queries) ModelVersions(ctx context.Context, siteID string) ([]ModelVersion, error) {
 	rows, err := q.db.Query(ctx, `
-		SELECT version, algorithm, feature_names, metrics, trained_at, training_rows, is_active, registered_at
+		SELECT version, algorithm, feature_names, metrics, trained_at, training_rows, is_active, registered_at,
+			coalesce(site_id, ''), coalesce(details->>'base_version', ''),
+			coalesce(details->'calibration', 'null'::jsonb), coalesce(details->'thresholds', 'null'::jsonb)
 		FROM model_versions
-		ORDER BY is_active DESC, registered_at DESC`)
+		WHERE site_id IS NULL OR site_id = $1
+		ORDER BY site_id IS NULL, is_active DESC, registered_at DESC`, siteID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[ModelVersion])
 }
 
-func (q *Queries) Learning(ctx context.Context, siteID string) (LearningReport, error) {
+func (q *Queries) Rollout(ctx context.Context, siteID string, since time.Time) ([]ModelRollout, error) {
+	rows, err := q.db.Query(ctx, `
+		SELECT model, count(*)::int, sum(converted)::int, sum(abandoned)::int, coalesce(avg(mean_risk), 0)::float8
+		FROM (
+			SELECT CASE WHEN s.model_version = '' THEN 'base' ELSE s.model_version END AS model,
+				(s.status = 'converted')::int AS converted,
+				(s.status = 'abandoned')::int AS abandoned,
+				(SELECT avg(p.risk_score) FROM predictions p WHERE p.session_id = s.session_id) AS mean_risk
+			FROM sessions s
+			WHERE s.site_id = $1 AND s.started_at >= $2
+		) per_session
+		GROUP BY model ORDER BY model`, siteID, since)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ModelRollout])
+}
+
+func (q *Queries) Learning(ctx context.Context, siteID string, since time.Time) (LearningReport, error) {
 	report := LearningReport{Actions: []ActionOutcome{}, Baselines: []SegmentBaseline{}}
-	since := time.Now().AddDate(0, 0, -30)
 
 	rows, err := q.db.Query(ctx, `
 		SELECT i.type, i.segment, count(*)::int,

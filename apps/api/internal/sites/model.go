@@ -56,6 +56,12 @@ type PayLaterSettings struct {
 	Message string `json:"message"`
 }
 
+type ModelSettings struct {
+	Active            string `json:"active"`
+	Challenger        string `json:"challenger"`
+	ChallengerPercent int    `json:"challenger_percent"`
+}
+
 type Settings struct {
 	DemoMode      bool             `json:"demo_mode"`
 	Selection     string           `json:"selection"`
@@ -66,6 +72,8 @@ type Settings struct {
 	PayLater      PayLaterSettings `json:"pay_later"`
 	TrustMessage  string           `json:"trust_message"`
 	WebhookEvents []string         `json:"webhook_events"`
+	LearningSince string           `json:"learning_since"`
+	Models        ModelSettings    `json:"models"`
 }
 
 type Site struct {
@@ -171,7 +179,31 @@ func (s Settings) Validate() []string {
 	if utf8.RuneCountInString(s.TrustMessage) > 160 {
 		problems = append(problems, "trust_message must be at most 160 characters")
 	}
+	if _, err := s.LearningStart(); err != nil {
+		problems = append(problems, "learning_since must be an RFC 3339 time or empty")
+	}
+	return append(problems, s.Models.problems()...)
+}
+
+func (m ModelSettings) problems() []string {
+	var problems []string
+	if !between(m.ChallengerPercent, 0, 50) {
+		problems = append(problems, "models.challenger_percent must be between 0 and 50")
+	}
+	if m.Challenger != "" && m.ChallengerPercent == 0 {
+		problems = append(problems, "a challenger model needs a challenger_percent above 0")
+	}
+	if m.Challenger != "" && m.Challenger == m.Active {
+		problems = append(problems, "the challenger must be a different model than the active one")
+	}
 	return problems
+}
+
+func (s Settings) LearningStart() (time.Time, error) {
+	if s.LearningSince == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339, s.LearningSince)
 }
 
 func (l Links) problems() []string {

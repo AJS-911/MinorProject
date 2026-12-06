@@ -42,6 +42,7 @@ type Config struct {
 	MetricsPort                string
 	DemoWebhookURL             string
 	DemoWebhookSecret          string
+	LearningDelay              time.Duration
 }
 
 func Load() (Config, error) {
@@ -80,6 +81,7 @@ func Load() (Config, error) {
 		MetricsPort:                getEnv("METRICS_PORT", "9091"),
 		DemoWebhookURL:             getEnv("DEMO_WEBHOOK_URL", ""),
 		DemoWebhookSecret:          getEnv("DEMO_WEBHOOK_SECRET", ""),
+		LearningDelay:              time.Duration(getInt("LEARNING_DELAY_SECONDS", 300, &problems)) * time.Second,
 	}
 
 	if cfg.RiskLowThreshold > cfg.RiskMediumThreshold || cfg.RiskMediumThreshold > cfg.RiskHighThreshold {

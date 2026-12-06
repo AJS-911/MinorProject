@@ -41,7 +41,7 @@ func NewPredictor(libraryPath, modelPath, metadataPath string, timeout time.Dura
 		return predictor
 	}
 
-	model, err := loadONNX(libraryPath, modelPath, metadata)
+	model, err := loadONNX(libraryPath, modelPath, nil, metadata)
 	if err != nil {
 		slog.Warn("onnx model is unavailable, using the rule-based fallback", "error", err)
 		return predictor
@@ -53,13 +53,30 @@ func NewPredictor(libraryPath, modelPath, metadataPath string, timeout time.Dura
 	return predictor
 }
 
+func NewPredictorFromBytes(libraryPath string, onnxData []byte, metadata Metadata, timeout time.Duration) (*Predictor, error) {
+	model, err := loadONNX(libraryPath, "", onnxData, metadata)
+	if err != nil {
+		return nil, err
+	}
+	predictor := &Predictor{model: model, metadata: metadata, timeout: timeout}
+	zeros := make(map[string]float64, len(metadata.FeatureNames))
+	for _, name := range metadata.FeatureNames {
+		zeros[name] = 0
+	}
+	if _, err := predictor.modelScore(zeros); err != nil {
+		predictor.Close()
+		return nil, err
+	}
+	return predictor, nil
+}
+
 func (p *Predictor) Predict(values map[string]float64) Prediction {
 	start := time.Now()
 	prediction := Prediction{ModelVersion: p.metadata.Version}
 
 	score, err := p.modelScore(values)
 	if err == nil {
-		prediction.Score = score
+		prediction.Score = p.metadata.Calibration.apply(score)
 	} else {
 		if !errors.Is(err, errNoModel) {
 			slog.Warn("model prediction failed, using the rule-based fallback", "error", err)
@@ -96,6 +113,13 @@ func (p *Predictor) modelScore(values map[string]float64) (float64, error) {
 	case <-time.After(p.timeout):
 		return 0, errTimeout
 	}
+}
+
+func (p *Predictor) Thresholds() *Thresholds {
+	if p.model == nil {
+		return nil
+	}
+	return p.metadata.Thresholds
 }
 
 func (p *Predictor) LoadedModel() (Metadata, bool) {

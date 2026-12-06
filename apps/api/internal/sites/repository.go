@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -77,6 +78,24 @@ func (r *Repository) Update(ctx context.Context, siteID, name string, origins []
 		UPDATE sites SET name = $2, allowed_origins = $3, settings = $4, webhook_url = $5
 		WHERE site_id = $1`,
 		siteID, name, origins, settings, webhookURL)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrSiteNotFound
+	}
+	return err
+}
+
+func (r *Repository) RestartLearning(ctx context.Context, siteID string, now time.Time) error {
+	tag, err := r.db.Exec(ctx, "UPDATE sites SET settings = jsonb_set(settings, '{learning_since}', to_jsonb($2::text)) WHERE site_id = $1",
+		siteID, now.UTC().Format(time.RFC3339))
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrSiteNotFound
+	}
+	return err
+}
+
+func (r *Repository) SetModels(ctx context.Context, siteID string, models ModelSettings) error {
+	tag, err := r.db.Exec(ctx, "UPDATE sites SET settings = jsonb_set(settings, '{models}', $2::jsonb) WHERE site_id = $1",
+		siteID, models)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrSiteNotFound
 	}

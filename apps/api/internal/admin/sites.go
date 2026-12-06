@@ -19,7 +19,10 @@ import (
 	"mira-stream/api/internal/webhooks"
 )
 
-const maxFeedProducts = 500
+const (
+	maxFeedProducts    = 500
+	learningReportDays = 30
+)
 
 var categoryPattern = regexp.MustCompile(`^[a-z]{2,30}$`)
 
@@ -100,6 +103,7 @@ func (a *SiteAdmin) Update(c *gin.Context) {
 	if current.SiteID == sites.DemoSiteID || request.AllowedOrigins == nil {
 		request.AllowedOrigins = current.AllowedOrigins
 	}
+	request.Settings.Models = current.Settings.Models
 
 	problems := request.Settings.Validate()
 	for _, err := range []error{
@@ -201,13 +205,33 @@ func (a *SiteAdmin) Learning(c *gin.Context) {
 	if !ok {
 		return
 	}
-	report, err := a.queries.Learning(c.Request.Context(), site.SiteID)
+	since := time.Now().AddDate(0, 0, -learningReportDays)
+	if start, _ := site.Settings.LearningStart(); start.After(since) {
+		since = start
+	}
+	report, err := a.queries.Learning(c.Request.Context(), site.SiteID, since)
 	if err != nil {
 		respond.InternalError(c, err)
 		return
 	}
 	report.Selection = site.Settings.Selection
+	report.Since = since
 	c.JSON(http.StatusOK, report)
+}
+
+func (a *SiteAdmin) RestartLearning(c *gin.Context) {
+	site, ok := a.site(c)
+	if !ok {
+		return
+	}
+	if err := a.repo.RestartLearning(c.Request.Context(), site.SiteID, time.Now()); err != nil {
+		respond.InternalError(c, err)
+		return
+	}
+	if a.refresh(c) {
+		updated, _ := a.registry.Get(site.SiteID)
+		c.JSON(http.StatusOK, updated)
+	}
 }
 
 func (a *SiteAdmin) site(c *gin.Context) (sites.Site, bool) {

@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS model_versions (
 	is_active BOOLEAN NOT NULL DEFAULT false,
 	registered_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE model_versions ADD COLUMN IF NOT EXISTS site_id TEXT REFERENCES sites (site_id);
+ALTER TABLE model_versions ADD COLUMN IF NOT EXISTS onnx BYTEA;
+ALTER TABLE model_versions ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '{}';
 
 CREATE TABLE IF NOT EXISTS predictions (
 	prediction_id TEXT PRIMARY KEY,

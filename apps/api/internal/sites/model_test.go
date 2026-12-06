@@ -62,6 +62,34 @@ func TestValidateRejectsBadSettings(t *testing.T) {
 	}
 }
 
+func TestLearningSinceMustBeATime(t *testing.T) {
+	settings := DefaultSettings()
+	settings.LearningSince = "yesterday"
+	if problems := strings.Join(settings.Validate(), "; "); !strings.Contains(problems, "learning_since") {
+		t.Fatalf("expected a learning_since problem, got %q", problems)
+	}
+	settings.LearningSince = "2026-12-06T10:00:00Z"
+	start, err := settings.LearningStart()
+	if err != nil || start.Hour() != 10 || len(settings.Validate()) > 0 {
+		t.Fatalf("a valid time should be accepted, got %v %v", start, err)
+	}
+}
+
+func TestModelSettingsValidation(t *testing.T) {
+	settings := DefaultSettings()
+	settings.Models = ModelSettings{Active: "demo-v2", Challenger: "demo-v2", ChallengerPercent: 0}
+	problems := strings.Join(settings.Validate(), "; ")
+	for _, want := range []string{"challenger_percent above 0", "different model"} {
+		if !strings.Contains(problems, want) {
+			t.Errorf("expected %q in %s", want, problems)
+		}
+	}
+	settings.Models = ModelSettings{Active: "demo-v1", Challenger: "demo-v2", ChallengerPercent: 20}
+	if problems := settings.Validate(); len(problems) > 0 {
+		t.Fatalf("a valid rollout was rejected: %v", problems)
+	}
+}
+
 func TestOriginsAndWebhookURLs(t *testing.T) {
 	if err := ValidateOrigins([]string{"https://shop.example.com", "https://shop.example.com:8443"}, false); err != nil {
 		t.Fatalf("valid origins rejected: %v", err)

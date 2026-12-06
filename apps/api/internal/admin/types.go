@@ -3,6 +3,8 @@ package admin
 import (
 	"encoding/json"
 	"time"
+
+	"mira-stream/api/internal/sites"
 )
 
 type Settings struct {
@@ -164,12 +166,26 @@ type ModelVersion struct {
 	TrainingRows int             `json:"training_rows"`
 	IsActive     bool            `json:"is_active"`
 	RegisteredAt time.Time       `json:"registered_at"`
+	SiteID       string          `json:"site_id"`
+	BaseVersion  string          `json:"base_version"`
+	Calibration  json.RawMessage `json:"calibration"`
+	Thresholds   json.RawMessage `json:"thresholds"`
+}
+
+type ModelRollout struct {
+	Model     string  `json:"model"`
+	Sessions  int     `json:"sessions"`
+	Converted int     `json:"converted"`
+	Abandoned int     `json:"abandoned"`
+	MeanRisk  float64 `json:"mean_risk"`
 }
 
 type ModelInfo struct {
-	Mode     string         `json:"mode"`
-	Versions []ModelVersion `json:"versions"`
-	Policy   PolicySettings `json:"policy"`
+	Mode     string              `json:"mode"`
+	Versions []ModelVersion      `json:"versions"`
+	Policy   PolicySettings      `json:"policy"`
+	Serving  sites.ModelSettings `json:"serving"`
+	Rollout  []ModelRollout      `json:"rollout"`
 }
 
 type ActionOutcome struct {
@@ -190,6 +206,7 @@ type SegmentBaseline struct {
 
 type LearningReport struct {
 	Selection string            `json:"selection"`
+	Since     time.Time         `json:"since"`
 	Actions   []ActionOutcome   `json:"actions"`
 	Baselines []SegmentBaseline `json:"baselines"`
 }

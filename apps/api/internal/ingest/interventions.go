@@ -36,6 +36,9 @@ func (s *Service) decideIntervention(ctx context.Context, state *sessions.State,
 		return nil
 	}
 	cfg := s.policy
+	if thresholds := s.models.For(state.AssignedModel).Thresholds(); thresholds != nil && !prediction.UsedFallback {
+		cfg.LowThreshold, cfg.MediumThreshold, cfg.HighThreshold = thresholds.Low, thresholds.Medium, thresholds.High
+	}
 	if site.Settings.DemoMode {
 		cfg = policy.DemoConfig()
 	}

@@ -14,22 +14,27 @@ import (
 
 const outcomesQuery = `
 	SELECT s.site_id, i.segment, i.type, count(*)::int, (count(*) FILTER (WHERE s.status = 'converted'))::int
-	FROM interventions i JOIN sessions s ON s.session_id = i.session_id
+	FROM interventions i
+	JOIN sessions s ON s.session_id = i.session_id
+	JOIN sites st ON st.site_id = s.site_id
 	WHERE NOT i.holdout AND i.shown AND i.segment <> '' AND s.status IN ('converted', 'abandoned')
+	  AND i.created_at < now() - make_interval(secs => $1)
+	  AND i.created_at >= coalesce(nullif(st.settings->>'learning_since', '')::timestamptz, '-infinity'::timestamptz)
 	GROUP BY 1, 2, 3`
 
 type Stats struct {
-	db   *pgxpool.Pool
-	mu   sync.RWMutex
-	arms map[string]policy.Arms
+	db    *pgxpool.Pool
+	delay time.Duration
+	mu    sync.RWMutex
+	arms  map[string]policy.Arms
 }
 
-func NewStats(db *pgxpool.Pool) *Stats {
-	return &Stats{db: db, arms: map[string]policy.Arms{}}
+func NewStats(db *pgxpool.Pool, delay time.Duration) *Stats {
+	return &Stats{db: db, delay: delay, arms: map[string]policy.Arms{}}
 }
 
 func (s *Stats) Refresh(ctx context.Context) error {
-	rows, err := s.db.Query(ctx, outcomesQuery)
+	rows, err := s.db.Query(ctx, outcomesQuery, s.delay.Seconds())
 	if err != nil {
 		return err
 	}

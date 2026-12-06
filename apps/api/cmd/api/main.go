@@ -95,16 +95,20 @@ func run() error {
 	}
 	go catalog.Run(ctx)
 
-	learningStats := learning.NewStats(db)
+	learningStats := learning.NewStats(db, cfg.LearningDelay)
 	if err := learningStats.Refresh(ctx); err != nil {
 		return fmt.Errorf("load intervention outcomes: %w", err)
 	}
 	go learningStats.Run(ctx)
 
 	predictor := inference.NewPredictor(cfg.OnnxRuntimeLibPath, cfg.ModelPath, cfg.ModelMetadataPath, cfg.InferenceTimeout)
-	defer predictor.Close()
+	models := inference.NewModels(predictor, cfg.OnnxRuntimeLibPath, cfg.InferenceTimeout)
+	defer models.Close()
 	if err := inference.RegisterModel(ctx, db, predictor); err != nil {
 		return fmt.Errorf("register model version: %w", err)
+	}
+	if err := models.LoadStored(ctx, db); err != nil {
+		return fmt.Errorf("load site models: %w", err)
 	}
 
 	tokens := auth.NewManager(cfg.JWTSecret)
@@ -125,12 +129,12 @@ func run() error {
 		return shop.Shopper{SiteID: row.SiteID, SessionID: sessionID, AnonymousUserID: row.AnonymousUserID}, err
 	}
 	ingestService := ingest.NewService(ingest.Dependencies{
-		Store:     sessionStore,
-		Repo:      sessionRepo,
-		Valkey:    valkey,
-		NATS:      nc,
-		Tokens:    tokens,
-		Predictor: predictor,
+		Store:  sessionStore,
+		Repo:   sessionRepo,
+		Valkey: valkey,
+		NATS:   nc,
+		Tokens: tokens,
+		Models: models,
 		Policy: policy.Config{
 			LowThreshold:    cfg.RiskLowThreshold,
 			MediumThreshold: cfg.RiskMediumThreshold,
@@ -148,25 +152,24 @@ func run() error {
 	})
 
 	adminQueries := admin.NewQueries(db)
+	policySettings := admin.PolicySettings{
+		RiskLowThreshold:           cfg.RiskLowThreshold,
+		RiskMediumThreshold:        cfg.RiskMediumThreshold,
+		RiskHighThreshold:          cfg.RiskHighThreshold,
+		CooldownSeconds:            int(cfg.InterventionCooldown.Seconds()),
+		MaxInterventionsPerSession: cfg.MaxInterventionsPerSession,
+		MinEventsForIntervention:   cfg.MinEventsForIntervention,
+		HoldoutPercent:             cfg.HoldoutPercent,
+		FreeShippingThreshold:      cfg.FreeShippingThreshold,
+	}
 	router, err := server.NewRouter(cfg, valkey, tokens, siteRegistry, server.Handlers{
 		Health:    &server.HealthHandler{DB: db, Valkey: valkey, NATS: nc, Predictor: predictor},
 		Shop:      shop.NewHandler(shopRepo, storeSettings, shopperOf, outbox.Enqueue),
 		Ingest:    ingest.NewHandler(ingestService),
 		AdminAuth: admin.NewAuthHandler(tokens, cfg.AdminUsername, cfg.AdminPassword),
 		Sites:     admin.NewSiteAdmin(siteRepo, siteRegistry, outbox, shopRepo, catalog, adminQueries, !cfg.IsProduction()),
-		Admin: admin.NewHandler(sessionStore, adminQueries, predictor, admin.Settings{
-			SessionTTL: cfg.SessionTTL,
-			Policy: admin.PolicySettings{
-				RiskLowThreshold:           cfg.RiskLowThreshold,
-				RiskMediumThreshold:        cfg.RiskMediumThreshold,
-				RiskHighThreshold:          cfg.RiskHighThreshold,
-				CooldownSeconds:            int(cfg.InterventionCooldown.Seconds()),
-				MaxInterventionsPerSession: cfg.MaxInterventionsPerSession,
-				MinEventsForIntervention:   cfg.MinEventsForIntervention,
-				HoldoutPercent:             cfg.HoldoutPercent,
-				FreeShippingThreshold:      cfg.FreeShippingThreshold,
-			},
-		}),
+		Models:    admin.NewModelAdmin(db, models, siteRepo, siteRegistry, adminQueries, policySettings),
+		Admin:     admin.NewHandler(sessionStore, adminQueries, admin.Settings{SessionTTL: cfg.SessionTTL, Policy: policySettings}),
 	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)

@@ -2,7 +2,9 @@ package features
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"mira-stream/api/internal/sessions"
@@ -50,6 +52,10 @@ func Extract(state *sessions.State) map[string]float64 {
 		"time_since_cart_change_sec":   secondsSince(now, state.LastCartChangeAt, -1),
 		"session_stage":                sessionStage(state),
 	}
+}
+
+func Names() []string {
+	return slices.Sorted(maps.Keys(Extract(sessions.NewState("", ""))))
 }
 
 func Vector(values map[string]float64, names []string) ([]float32, error) {

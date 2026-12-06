@@ -29,6 +29,7 @@ type Handlers struct {
 	AdminAuth *admin.AuthHandler
 	Admin     *admin.Handler
 	Sites     *admin.SiteAdmin
+	Models    *admin.ModelAdmin
 }
 
 func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, registry *sites.Registry, handlers Handlers) (*gin.Engine, error) {
@@ -93,7 +94,9 @@ func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, re
 	adminRoutes.GET("/overview", requireAdmin, handlers.Admin.Overview)
 	adminRoutes.GET("/sessions", requireAdmin, handlers.Admin.ListSessions)
 	adminRoutes.GET("/sessions/:id", requireAdmin, handlers.Admin.SessionDetail)
-	adminRoutes.GET("/model", requireAdmin, handlers.Admin.Model)
+	adminRoutes.GET("/model", requireAdmin, handlers.Models.Info)
+	adminRoutes.POST("/models", requireAdmin, handlers.Models.Upload)
+	adminRoutes.PUT("/sites/:id/models", requireAdmin, handlers.Models.Assign)
 	adminRoutes.GET("/actions", requireAdmin, handlers.Sites.Actions)
 	adminRoutes.GET("/sites", requireAdmin, handlers.Sites.List)
 	adminRoutes.POST("/sites", requireAdmin, handlers.Sites.Create)
@@ -103,6 +106,7 @@ func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, re
 	adminRoutes.GET("/sites/:id/webhooks", requireAdmin, handlers.Sites.Webhooks)
 	adminRoutes.PUT("/sites/:id/products", requireAdmin, handlers.Sites.UploadProducts)
 	adminRoutes.GET("/sites/:id/learning", requireAdmin, handlers.Sites.Learning)
+	adminRoutes.POST("/sites/:id/learning/restart", requireAdmin, handlers.Sites.RestartLearning)
 
 	return router, nil
 }

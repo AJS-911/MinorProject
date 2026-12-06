@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"mira-stream/api/internal/features"
-	"mira-stream/api/internal/inference"
 	"mira-stream/api/internal/metrics"
 	"mira-stream/api/internal/respond"
 	"mira-stream/api/internal/sessions"
@@ -31,14 +30,13 @@ var (
 )
 
 type Handler struct {
-	store     *sessions.Store
-	queries   *Queries
-	predictor *inference.Predictor
-	settings  Settings
+	store    *sessions.Store
+	queries  *Queries
+	settings Settings
 }
 
-func NewHandler(store *sessions.Store, queries *Queries, predictor *inference.Predictor, settings Settings) *Handler {
-	return &Handler{store: store, queries: queries, predictor: predictor, settings: settings}
+func NewHandler(store *sessions.Store, queries *Queries, settings Settings) *Handler {
+	return &Handler{store: store, queries: queries, settings: settings}
 }
 
 func (h *Handler) LiveSession(c *gin.Context) {
@@ -104,15 +102,6 @@ func (h *Handler) SessionDetail(c *gin.Context) {
 
 	detail.Policy = h.settings.Policy
 	c.JSON(http.StatusOK, detail)
-}
-
-func (h *Handler) Model(c *gin.Context) {
-	versions, err := h.queries.ModelVersions(c.Request.Context())
-	if err != nil {
-		respond.InternalError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, ModelInfo{Mode: h.predictor.Status(), Versions: versions, Policy: h.settings.Policy})
 }
 
 func parseSessionFilter(c *gin.Context) (SessionFilter, error) {

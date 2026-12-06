@@ -50,7 +50,7 @@ type Service struct {
 	valkey         *redis.Client
 	nats           *nats.Conn
 	tokens         *auth.Manager
-	predictor      *inference.Predictor
+	models         *inference.Models
 	policy         policy.Config
 	holdoutPercent int
 	sites          *sites.Registry
@@ -66,7 +66,7 @@ type Dependencies struct {
 	Valkey         *redis.Client
 	NATS           *nats.Conn
 	Tokens         *auth.Manager
-	Predictor      *inference.Predictor
+	Models         *inference.Models
 	Policy         policy.Config
 	HoldoutPercent int
 	Sites          *sites.Registry
@@ -83,7 +83,7 @@ func NewService(deps Dependencies) *Service {
 		valkey:         deps.Valkey,
 		nats:           deps.NATS,
 		tokens:         deps.Tokens,
-		predictor:      deps.Predictor,
+		models:         deps.Models,
 		policy:         deps.Policy,
 		holdoutPercent: deps.HoldoutPercent,
 		sites:          deps.Sites,
@@ -107,6 +107,7 @@ func (s *Service) CreateSession(ctx context.Context, anonymousUserID, siteKey, o
 	state := sessions.NewState(ids.New("sess_"), anonymousUserID)
 	state.SiteID = site.SiteID
 	state.IsHoldout = rand.IntN(100) < holdoutPercent
+	state.AssignedModel = s.assignModel(site)
 
 	if err := s.repo.Create(ctx, state, time.Now()); err != nil {
 		return SessionInfo{}, err
@@ -171,8 +172,19 @@ func (s *Service) ProcessBatch(ctx context.Context, sessionID string, batch even
 	return result, nil
 }
 
+func (s *Service) assignModel(site sites.Site) string {
+	models := site.Settings.Models
+	if owner, ok := s.models.SiteOf(models.Challenger); ok && owner == site.SiteID && rand.IntN(100) < models.ChallengerPercent {
+		return models.Challenger
+	}
+	if owner, ok := s.models.SiteOf(models.Active); ok && owner == site.SiteID {
+		return models.Active
+	}
+	return ""
+}
+
 func (s *Service) predictRisk(state *sessions.State, trigger events.Event, now time.Time) inference.Prediction {
-	prediction := s.predictor.Predict(features.Extract(state))
+	prediction := s.models.For(state.AssignedModel).Predict(features.Extract(state))
 	state.RiskScore = prediction.Score
 	state.ModelVersion = prediction.ModelVersion
 
