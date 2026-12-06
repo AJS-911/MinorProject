@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import SiteSelect from "./SiteSelect";
 import { clearAdminToken } from "@/lib/adminAuth";
 
 const links = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/sessions", label: "Sessions" },
+  { href: "/admin/learning", label: "Learning" },
+  { href: "/admin/settings", label: "Settings" },
   { href: "/admin/model", label: "Model" },
 ];
 
@@ -21,6 +24,7 @@ export default function AdminNav({ username }: { username: string }) {
     <header className="border-b border-gray-200 bg-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-6 px-4 py-3">
         <span className="text-lg font-bold text-indigo-600">MIRA-Stream Admin</span>
+        <SiteSelect />
         <nav className="flex gap-4 text-sm">
           {links.map((link) => (
             <Link

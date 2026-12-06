@@ -26,6 +26,13 @@ export function formatDateTime(value: string): string {
   return dateTimeFormatter.format(new Date(value));
 }
 
+export function formatWait(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
 export function formatPercent(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
@@ -34,4 +41,5 @@ export const paymentMethodLabels: Record<PaymentMethod, string> = {
   cod: "Cash on Delivery",
   upi: "UPI (simulated)",
   card: "Card (simulated)",
+  emi: "Card EMI (simulated)",
 };

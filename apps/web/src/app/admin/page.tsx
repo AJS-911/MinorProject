@@ -12,6 +12,7 @@ import TreatmentComparison from "@/components/admin/TreatmentComparison";
 import ErrorMessage from "@/components/common/ErrorMessage";
 import Loading from "@/components/common/Loading";
 import { adminFetch } from "@/lib/adminAuth";
+import { useAdminSite } from "@/lib/adminSite";
 import type { Overview, SessionPage, TimeRange } from "@/lib/adminTypes";
 import { formatPercent } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
@@ -21,12 +22,13 @@ function shareOf(part: number, total: number) {
 }
 
 export default function AdminOverviewPage() {
+  const siteId = useAdminSite();
   const [range, setRange] = useState<TimeRange>("24h");
-  const { data: overview, loading, error, reload } = useApi<Overview>(`/api/v1/admin/overview?range=${range}`, {
+  const { data: overview, loading, error, reload } = useApi<Overview>(`/api/v1/admin/overview?range=${range}&site=${siteId}`, {
     fetcher: adminFetch,
     refreshMs: 10000,
   });
-  const recentSessions = useApi<SessionPage>("/api/v1/admin/sessions?limit=8", {
+  const recentSessions = useApi<SessionPage>(`/api/v1/admin/sessions?limit=8&site=${siteId}`, {
     fetcher: adminFetch,
     refreshMs: 10000,
   });

@@ -18,9 +18,15 @@ test("a hesitating shopper sees an intervention and can act on it", async ({ pag
   const popup = interventionPopup(page);
   await expect(popup).toBeVisible({ timeout: 45_000 });
   const urlBefore = page.url();
+  const savesTheCart = (await popup.getByRole("button").last().innerText()) === "Save my cart";
 
   await popup.getByRole("button").last().click();
 
+  if (savesTheCart) {
+    await popup.getByRole("button", { name: "Save cart" }).click();
+    await expect(popup.getByText("Your cart is saved for 7 days.")).toBeVisible();
+    return;
+  }
   await expect(popup).toBeHidden();
   await expect(page).not.toHaveURL(urlBefore);
 });

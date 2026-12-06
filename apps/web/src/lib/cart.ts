@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { getMira } from "./mira/tracker";
 import type { MiraEventType } from "./mira/types";
-import type { CartItem, Product } from "./types";
+import type { CartItem, CartProduct } from "./types";
 
 const STORAGE_KEY = "mira_cart";
 const MAX_QUANTITY = 10;
@@ -62,7 +62,7 @@ function trackCartChange(eventType: MiraEventType, productId: string, quantity: 
   });
 }
 
-function addItem(product: Product, quantity: number): boolean {
+function addItem(product: CartProduct, quantity: number): boolean {
   const items = readCart();
   const existing = items.find((item) => item.product_id === product.product_id);
   const newQuantity = Math.min((existing?.quantity ?? 0) + quantity, maxQuantityFor(product.stock));

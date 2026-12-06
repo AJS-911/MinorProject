@@ -124,11 +124,20 @@ export type InterventionRecord = {
   shown: boolean;
   clicked: boolean;
   dismissed: boolean;
+  trigger_event: string;
+  eligible: string[];
+  propensity: number;
+  selection: string;
+  segment: string;
+  channel: string;
+  coupon_code: string;
+  coupon_redeemed: boolean;
 };
 
 export type SessionDetail = {
   session: {
     session_id: string;
+    site_id: string;
     anonymous_user_id: string;
     status: SessionStatus;
     started_at: string;
@@ -176,4 +185,67 @@ export type ModelInfo = {
   mode: string;
   versions: ModelVersion[];
   policy: PolicySettings;
+};
+
+export type Selection = "rules" | "random" | "bandit";
+
+export type SiteSettings = {
+  demo_mode: boolean;
+  selection: Selection;
+  actions: Record<string, boolean>;
+  host_actions: string[];
+  links: { cart: string; checkout: string; product: string; compare: string };
+  coupon: { percent: number; min_cart: number; max_discount: number; daily_budget: number; valid_minutes: number };
+  pay_later: { min_cart: number; message: string };
+  trust_message: string;
+  webhook_events: string[];
+};
+
+export type Site = {
+  site_id: string;
+  name: string;
+  site_key: string;
+  allowed_origins: string[];
+  settings: SiteSettings;
+  webhook_url: string;
+  has_webhook_secret: boolean;
+  created_at: string;
+};
+
+export type CatalogEntry = {
+  type: string;
+  minimum_priority: "low" | "medium" | "high";
+};
+
+export type WebhookDelivery = {
+  delivery_id: string;
+  event: string;
+  status: "pending" | "delivered" | "failed";
+  attempts: number;
+  response_status: number;
+  last_error: string;
+  created_at: string;
+  delivered_at: string | null;
+};
+
+export type ActionOutcome = {
+  type: string;
+  segment: string;
+  decisions: number;
+  shown: number;
+  clicked: number;
+  converted: number;
+  avg_propensity: number;
+};
+
+export type SegmentBaseline = {
+  segment: string;
+  decisions: number;
+  converted: number;
+};
+
+export type LearningReport = {
+  selection: Selection;
+  actions: ActionOutcome[];
+  baselines: SegmentBaseline[];
 };

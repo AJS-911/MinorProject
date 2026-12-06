@@ -1,7 +1,7 @@
 import { newEventId } from "./ids";
 import { clearSession, getSession, hasSession } from "./session";
 import { RejectedBatchError, SessionClosedError, sendBatch } from "./transport";
-import type { Intervention, MiraEvent, MiraEventType, TrackFields } from "./types";
+import type { Intervention, InterventionOutcome, MiraEvent, MiraEventType, TrackFields } from "./types";
 
 const CRITICAL_EVENTS = new Set<MiraEventType>([
   "SESSION_START",
@@ -14,6 +14,7 @@ const CRITICAL_EVENTS = new Set<MiraEventType>([
   "INTERVENTION_SHOWN",
   "INTERVENTION_CLICKED",
   "INTERVENTION_DISMISSED",
+  "EXIT_INTENT",
 ]);
 
 const BATCH_SIZE = 10;
@@ -21,6 +22,7 @@ const MAX_BATCH_SIZE = 50;
 const MAX_QUEUE_SIZE = 200;
 const FLUSH_INTERVAL_MS = 5000;
 const IDLE_SECONDS = Number(process.env.NEXT_PUBLIC_MIRA_IDLE_SECONDS ?? "30");
+const EXIT_INTENT_GAP_MS = 30_000;
 
 function showWarning(message: string) {
   if (process.env.NODE_ENV !== "production") {
@@ -34,6 +36,7 @@ class MiraTracker {
   private started = false;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private lastMouseMove = 0;
+  private lastExitIntent = 0;
   private interventionListeners = new Set<(intervention: Intervention) => void>();
 
   start() {
@@ -46,6 +49,7 @@ class MiraTracker {
       window.addEventListener(eventName, this.handleActivity, { passive: true });
     }
     window.addEventListener("mousemove", this.handleMouseMove, { passive: true });
+    document.documentElement.addEventListener("mouseleave", this.handlePointerLeave);
     document.addEventListener("visibilitychange", this.handleVisibilityChange);
     window.addEventListener("pagehide", this.handlePageHide);
 
@@ -68,6 +72,16 @@ class MiraTracker {
 
   endSession() {
     clearSession();
+  }
+
+  async sessionToken(): Promise<string> {
+    return (await getSession()).token;
+  }
+
+  reportOutcome(intervention: Intervention, outcome: InterventionOutcome) {
+    this.track(outcome, {
+      metadata: { intervention_id: intervention.intervention_id, intervention_type: intervention.type },
+    });
   }
 
   onIntervention(listener: (intervention: Intervention) => void) {
@@ -173,8 +187,24 @@ class MiraTracker {
     }
   };
 
+  private handlePointerLeave = (event: MouseEvent) => {
+    if (event.clientY <= 0) {
+      this.trackExitIntent("pointer");
+    }
+  };
+
+  private trackExitIntent(signal: "pointer" | "tab_hidden") {
+    const now = Date.now();
+    if (now - this.lastExitIntent < EXIT_INTENT_GAP_MS) {
+      return;
+    }
+    this.lastExitIntent = now;
+    this.track("EXIT_INTENT", { metadata: { signal } });
+  }
+
   private handleVisibilityChange = () => {
     if (document.visibilityState === "hidden") {
+      this.trackExitIntent("tab_hidden");
       this.flush(true);
     }
   };

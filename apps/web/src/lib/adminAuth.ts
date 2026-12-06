@@ -50,14 +50,22 @@ export function clearAdminToken() {
   notifyListeners();
 }
 
-export async function adminFetch<T>(path: string): Promise<T> {
+export async function adminSend<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<T> {
   const token = getAdminToken()?.token ?? "";
   try {
-    return await apiFetch<T>(path, { headers: { Authorization: `Bearer ${token}` } });
+    return await apiFetch<T>(path, {
+      method,
+      headers: { Authorization: `Bearer ${token}` },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       clearAdminToken();
     }
     throw error;
   }
+}
+
+export function adminFetch<T>(path: string): Promise<T> {
+  return adminSend<T>("GET", path);
 }

@@ -1,8 +1,8 @@
-import type { LastOrder } from "./types";
+import type { Order } from "./types";
 
 const STORAGE_KEY = "mira_last_order";
 
-export function saveLastOrder(order: LastOrder) {
+export function saveLastOrder(order: Order) {
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(order));
   } catch {
@@ -18,12 +18,12 @@ export function readLastOrderText(): string | null {
   }
 }
 
-export function parseLastOrder(text: string | null): LastOrder | null {
+export function parseLastOrder(text: string | null): Order | null {
   if (!text) {
     return null;
   }
   try {
-    return JSON.parse(text) as LastOrder;
+    return JSON.parse(text) as Order;
   } catch {
     return null;
   }

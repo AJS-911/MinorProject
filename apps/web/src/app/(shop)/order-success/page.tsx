@@ -28,7 +28,7 @@ export default function OrderSuccessPage() {
     <div className="mx-auto max-w-xl rounded-xl border border-gray-200 bg-white p-8">
       <h1 className="text-2xl font-bold text-green-700">Thank you for your order!</h1>
       <p className="mt-2 text-gray-600">
-        Order reference <span className="font-mono font-semibold">{order.reference}</span>
+        Order reference <span className="font-mono font-semibold">{order.order_id}</span>
       </p>
 
       <ul className="mt-6 divide-y divide-gray-100 text-sm">
@@ -51,6 +51,12 @@ export default function OrderSuccessPage() {
           <dt>Shipping</dt>
           <dd>{order.shipping === 0 ? "Free" : formatPrice(order.shipping)}</dd>
         </div>
+        {order.discount > 0 && (
+          <div className="flex justify-between text-green-700">
+            <dt>Coupon {order.coupon_code}</dt>
+            <dd>-{formatPrice(order.discount)}</dd>
+          </div>
+        )}
         <div className="flex justify-between font-semibold">
           <dt>Total</dt>
           <dd>{formatPrice(order.total)}</dd>

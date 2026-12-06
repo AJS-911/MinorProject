@@ -24,6 +24,13 @@ test("admin can log in and browse the dashboard", async ({ page }) => {
   await page.locator("tbody a").first().click();
   await expect(page.getByText("Risk over time")).toBeVisible();
 
+  await page.getByRole("link", { name: "Learning", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Which interventions work" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Settings for/ })).toBeVisible();
+  await expect(page.getByText("Webhook secret and deliveries")).toBeVisible();
+
   await page.getByRole("link", { name: "Model", exact: true }).click();
   await expect(page.getByText("Model comparison")).toBeVisible();
 

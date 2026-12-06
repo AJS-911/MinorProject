@@ -5,18 +5,20 @@ import SessionTable from "@/components/admin/SessionTable";
 import ErrorMessage from "@/components/common/ErrorMessage";
 import Loading from "@/components/common/Loading";
 import { adminFetch } from "@/lib/adminAuth";
+import { useAdminSite } from "@/lib/adminSite";
 import type { SessionPage } from "@/lib/adminTypes";
 import { useApi } from "@/lib/useApi";
 
 const PAGE_SIZE = 20;
 
 export default function AdminSessionsPage() {
+  const siteId = useAdminSite();
   const [status, setStatus] = useState("");
   const [searchText, setSearchText] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
 
-  const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+  const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE), site: siteId });
   if (status) params.set("status", status);
   if (search) params.set("search", search);
   const { data, loading, error, reload } = useApi<SessionPage>(`/api/v1/admin/sessions?${params}`, {

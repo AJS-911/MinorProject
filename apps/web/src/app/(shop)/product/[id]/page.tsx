@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import ErrorMessage from "@/components/common/ErrorMessage";
 import Loading from "@/components/common/Loading";
+import DeliveryNote from "@/components/shop/DeliveryNote";
 import ProductImage from "@/components/shop/ProductImage";
 import RelatedProducts from "@/components/shop/RelatedProducts";
 import { maxQuantityFor, useCart } from "@/lib/cart";
@@ -27,6 +28,18 @@ export default function ProductPage() {
       <RelatedProducts productId={product.product_id} />
     </div>
   );
+}
+
+const LOW_STOCK_LIMIT = 10;
+
+function stockText(stock: number) {
+  if (stock === 0) return "Out of stock";
+  return stock <= LOW_STOCK_LIMIT ? `Only ${stock} left in stock` : "In stock";
+}
+
+function stockColor(stock: number) {
+  if (stock === 0) return "text-red-600";
+  return stock <= LOW_STOCK_LIMIT ? "text-amber-700" : "text-green-700";
 }
 
 function ProductDetails({ product }: { product: Product }) {
@@ -61,9 +74,8 @@ function ProductDetails({ product }: { product: Product }) {
         <p className="mt-2 text-amber-600">★ {product.rating.toFixed(1)}</p>
         <p className="mt-4 text-2xl font-semibold">{formatPrice(product.price)}</p>
         <p className="mt-4 text-gray-700">{product.description}</p>
-        <p className={`mt-4 text-sm ${product.stock > 0 ? "text-green-700" : "text-red-600"}`}>
-          {product.stock > 0 ? `${product.stock} in stock` : "Out of stock"}
-        </p>
+        <p className={`mt-4 text-sm ${stockColor(product.stock)}`}>{stockText(product.stock)}</p>
+        {product.stock > 0 && <DeliveryNote />}
 
         {product.stock > 0 && (
           <div className="mt-6 flex items-center gap-3">

@@ -10,6 +10,7 @@ import ErrorMessage from "@/components/common/ErrorMessage";
 import Loading from "@/components/common/Loading";
 import { adminFetch } from "@/lib/adminAuth";
 import type { InterventionRecord, LiveSession, SessionDetail } from "@/lib/adminTypes";
+import { actionLabel } from "@/lib/actions";
 import { formatDateTime, formatPrice } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
@@ -43,7 +44,7 @@ export default function AdminSessionDetailPage() {
         </Link>
         <h1 className="mt-2 font-mono text-xl font-bold">{session.session_id}</h1>
         <p className="text-sm text-gray-500">
-          Anonymous user {session.anonymous_user_id}
+          Site {session.site_id} · anonymous user {session.anonymous_user_id}
           {session.is_holdout && " · holdout group"}
         </p>
       </div>
@@ -78,21 +79,37 @@ export default function AdminSessionDetailPage() {
             <thead className="text-gray-500">
               <tr>
                 <th className="py-2 pr-4 font-medium">Time</th>
-                <th className="py-2 pr-4 font-medium">Type</th>
+                <th className="py-2 pr-4 font-medium">Action</th>
                 <th className="py-2 pr-4 font-medium">Priority</th>
                 <th className="py-2 pr-4 font-medium">Reason</th>
                 <th className="py-2 pr-4 font-medium">Risk</th>
+                <th className="py-2 pr-4 font-medium">Chosen by</th>
                 <th className="py-2 pr-4 font-medium">Outcome</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {detail.interventions.map((intervention) => (
-                <tr key={intervention.intervention_id}>
+                <tr key={intervention.intervention_id} className="align-top">
                   <td className="py-2 pr-4">{formatDateTime(intervention.created_at)}</td>
-                  <td className="py-2 pr-4">{intervention.type}</td>
+                  <td className="py-2 pr-4">
+                    {actionLabel(intervention.type)}
+                    <span className="block text-xs text-gray-400">
+                      {intervention.channel === "host" ? "shown by the store page" : "MIRA popup"}
+                      {intervention.coupon_code && ` · ${intervention.coupon_code}${intervention.coupon_redeemed ? " (used)" : ""}`}
+                    </span>
+                  </td>
                   <td className="py-2 pr-4">{intervention.priority}</td>
-                  <td className="py-2 pr-4">{intervention.reason}</td>
+                  <td className="py-2 pr-4">
+                    {intervention.reason}
+                    {intervention.trigger_event && <span className="block text-xs text-gray-400">after {intervention.trigger_event}</span>}
+                  </td>
                   <td className="py-2 pr-4">{intervention.risk_score.toFixed(2)}</td>
+                  <td className="py-2 pr-4">
+                    {intervention.selection || "rules"}
+                    <span className="block text-xs text-gray-400" title={intervention.eligible.join(", ")}>
+                      p = {intervention.propensity.toFixed(2)} of {intervention.eligible.length} options
+                    </span>
+                  </td>
                   <td className="py-2 pr-4">{outcomeText(intervention)}</td>
                 </tr>
               ))}

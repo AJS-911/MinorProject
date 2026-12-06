@@ -15,7 +15,11 @@ export default function MiraProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const mira = getMira();
     mira.start();
-    return mira.onIntervention(setIntervention);
+    return mira.onIntervention((received) => {
+      if (received.channel === "popup") {
+        setIntervention(received);
+      }
+    });
   }, []);
 
   useEffect(() => {

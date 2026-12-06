@@ -1,36 +1,66 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import ErrorMessage from "@/components/common/ErrorMessage";
 import Loading from "@/components/common/Loading";
+import DeliveryNote from "@/components/shop/DeliveryNote";
 import EmptyCart from "@/components/shop/EmptyCart";
 import OrderSummary from "@/components/shop/OrderSummary";
 import { useCart } from "@/lib/cart";
+import { forgetCoupon, rememberedCouponCode } from "@/lib/coupon";
 import { formatPrice, paymentMethodLabels } from "@/lib/format";
 import { saveLastOrder } from "@/lib/lastOrder";
 import { getMira } from "@/lib/mira/tracker";
-import { calculateShipping } from "@/lib/pricing";
-import type { PaymentMethod, StoreSettings } from "@/lib/types";
+import { cartLines, sessionPost } from "@/lib/storeApi";
+import type { Order, PaymentMethod, StoreSettings } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
-const paymentMethods: PaymentMethod[] = ["cod", "upi", "card"];
-
-function makeOrderReference(): string {
-  const characters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
-  for (let i = 0; i < 6; i++) {
-    code += characters[Math.floor(Math.random() * characters.length)];
-  }
-  return `ORD-${code}`;
-}
+type AppliedCoupon = {
+  code: string;
+  discount: number;
+};
 
 export default function CheckoutPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Checkout />
+    </Suspense>
+  );
+}
+
+function Checkout() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { items, itemCount, cartValue, clearCart } = useCart();
   const { data: settings, loading, error, reload } = useApi<StoreSettings>("/api/v1/store/settings");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null);
+  const [couponCode, setCouponCode] = useState(() => searchParams.get("coupon") ?? rememberedCouponCode());
+  const [coupon, setCoupon] = useState<AppliedCoupon | null>(null);
+  const [couponError, setCouponError] = useState("");
+  const [orderError, setOrderError] = useState("");
   const [placingOrder, setPlacingOrder] = useState(false);
+  const couponChecked = useRef(false);
+
+  async function applyCoupon(code: string, subtotal: number) {
+    const normalized = code.trim().toUpperCase();
+    try {
+      const result = await sessionPost<{ discount: number }>("/api/v1/coupons/check", { code: normalized, subtotal });
+      setCoupon({ code: normalized, discount: result.discount });
+      setCouponError("");
+    } catch (err) {
+      setCoupon(null);
+      setCouponError(err instanceof Error ? err.message : "This coupon code is not valid");
+    }
+  }
+
+  useEffect(() => {
+    if (couponChecked.current || !couponCode || cartValue === 0) {
+      return;
+    }
+    couponChecked.current = true;
+    applyCoupon(couponCode, cartValue);
+  }, [couponCode, cartValue]);
 
   if (placingOrder) return <Loading />;
   if (items.length === 0) return <EmptyCart />;
@@ -38,28 +68,41 @@ export default function CheckoutPage() {
   if (error) return <ErrorMessage message={error} onRetry={reload} />;
   if (!settings) return null;
 
-  async function placeOrder(storeSettings: StoreSettings, method: PaymentMethod) {
+  const emiAvailable = cartValue >= settings.emi_min_cart;
+
+  function handleCoupon(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    applyCoupon(couponCode, cartValue);
+  }
+
+  function removeCoupon() {
+    setCoupon(null);
+    setCouponCode("");
+    forgetCoupon();
+  }
+
+  async function placeOrder(method: PaymentMethod) {
     setPlacingOrder(true);
-    const shipping = calculateShipping(cartValue, storeSettings);
-
-    const mira = getMira();
-    await mira.trackAndWait("PURCHASE", {
-      metadata: { cart_items: itemCount, cart_value: cartValue, payment_method: method },
-    });
-    mira.endSession();
-
-    saveLastOrder({
-      reference: makeOrderReference(),
-      items,
-      subtotal: cartValue,
-      shipping,
-      total: cartValue + shipping,
-      payment_method: method,
-      placed_at: new Date().toISOString(),
-    });
-
-    clearCart();
-    router.push("/order-success");
+    setOrderError("");
+    try {
+      const order = await sessionPost<Order>("/api/v1/orders", {
+        items: cartLines(items),
+        payment_method: method,
+        coupon_code: coupon?.code ?? "",
+      });
+      const mira = getMira();
+      await mira.trackAndWait("PURCHASE", {
+        metadata: { cart_items: itemCount, cart_value: cartValue, payment_method: method },
+      });
+      mira.endSession();
+      saveLastOrder(order);
+      forgetCoupon();
+      clearCart();
+      router.push("/order-success");
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : "Could not place the order");
+      setPlacingOrder(false);
+    }
   }
 
   return (
@@ -79,31 +122,74 @@ export default function CheckoutPage() {
                 </li>
               ))}
             </ul>
+            <DeliveryNote />
+          </section>
+
+          <section className="rounded-xl border border-gray-200 bg-white p-5">
+            <h2 className="text-lg font-semibold">Coupon</h2>
+            {coupon ? (
+              <div className="mt-3 flex items-center justify-between rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+                <span>
+                  <span className="font-mono font-semibold">{coupon.code}</span> saves you {formatPrice(coupon.discount)}
+                </span>
+                <button onClick={removeCoupon} className="text-sm font-medium text-green-900 hover:underline">
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleCoupon} className="mt-3 flex gap-2">
+                <input
+                  value={couponCode}
+                  onChange={(event) => setCouponCode(event.target.value)}
+                  maxLength={20}
+                  placeholder="Coupon code"
+                  aria-label="Coupon code"
+                  className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 font-mono text-sm uppercase"
+                />
+                <button
+                  type="submit"
+                  disabled={!couponCode.trim()}
+                  className="rounded-md border border-indigo-600 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 disabled:border-gray-300 disabled:text-gray-400"
+                >
+                  Apply
+                </button>
+              </form>
+            )}
+            {couponError && <p className="mt-2 text-sm text-red-600">{couponError}</p>}
           </section>
 
           <section className="rounded-xl border border-gray-200 bg-white p-5">
             <h2 className="text-lg font-semibold">Payment method</h2>
             <p className="mt-1 text-sm text-gray-500">This is a demo store, so no real payment is taken.</p>
             <div className="mt-4 space-y-2">
-              {paymentMethods.map((method) => (
-                <label key={method} className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-3">
-                  <input
-                    type="radio"
-                    name="payment"
-                    value={method}
-                    checked={paymentMethod === method}
-                    onChange={() => setPaymentMethod(method)}
-                  />
-                  {paymentMethodLabels[method]}
-                </label>
-              ))}
+              {settings.payment_methods.map((method) => {
+                const disabled = method === "emi" && !emiAvailable;
+                return (
+                  <label
+                    key={method}
+                    className={`flex items-center gap-3 rounded-lg border border-gray-200 p-3 ${disabled ? "text-gray-400" : "cursor-pointer"}`}
+                  >
+                    <input
+                      type="radio"
+                      name="payment"
+                      value={method}
+                      disabled={disabled}
+                      checked={paymentMethod === method}
+                      onChange={() => setPaymentMethod(method)}
+                    />
+                    {paymentMethodLabels[method]}
+                    {disabled && <span className="text-xs">for orders of {formatPrice(settings.emi_min_cart)} or more</span>}
+                  </label>
+                );
+              })}
             </div>
           </section>
         </div>
 
-        <OrderSummary subtotal={cartValue} settings={settings}>
+        <OrderSummary subtotal={cartValue} discount={coupon?.discount ?? 0} settings={settings}>
+          {orderError && <p className="mt-4 text-sm text-red-600">{orderError}</p>}
           <button
-            onClick={() => paymentMethod && placeOrder(settings, paymentMethod)}
+            onClick={() => paymentMethod && placeOrder(paymentMethod)}
             disabled={!paymentMethod}
             className="mt-5 w-full rounded-lg bg-indigo-600 py-2.5 font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-gray-300"
           >
