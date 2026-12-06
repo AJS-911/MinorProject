@@ -14,25 +14,31 @@ def load_personas():
     return dict(zip(log["session_id"], log["persona"]))
 
 
+def session_rows(session_id, persona, label, events):
+    rows = []
+    state = SessionState()
+    for index, event in enumerate(events):
+        state.apply(event)
+        if event["event_type"] not in MODEL_EVENTS:
+            continue
+        rows.append({
+            "session_id": session_id,
+            "persona": persona,
+            "snapshot_index": index,
+            "event_type": event["event_type"],
+            "event_time": event["timestamp"].isoformat(),
+            "label": label,
+            **state.extract(),
+        })
+    return rows
+
+
 def build_rows(sessions, events_by_session, personas):
     rows = []
     for session in sessions:
         label = 1 if session["status"] == "abandoned" else 0
-        state = SessionState()
-
-        for index, event in enumerate(events_by_session.get(session["session_id"], [])):
-            state.apply(event)
-            if event["event_type"] not in MODEL_EVENTS:
-                continue
-            rows.append({
-                "session_id": session["session_id"],
-                "persona": personas[session["session_id"]],
-                "snapshot_index": index,
-                "event_type": event["event_type"],
-                "event_time": event["timestamp"].isoformat(),
-                "label": label,
-                **state.extract(),
-            })
+        events = events_by_session.get(session["session_id"], [])
+        rows.extend(session_rows(session["session_id"], personas[session["session_id"]], label, events))
     return rows
 
 
