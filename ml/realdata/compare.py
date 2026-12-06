@@ -1,4 +1,5 @@
 import argparse
+from pathlib import Path
 
 import pandas as pd
 
@@ -43,19 +44,23 @@ def describe(totals):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compare real REES46 sessions with a site's simulated sessions")
-    parser.add_argument("--site", default="demo")
+    parser = argparse.ArgumentParser(description="Compare real REES46 sessions with the simulated sessions of one or more sites")
+    parser.add_argument("--site", action="append", help="site to compare; repeat it for several sites (default demo)")
+    parser.add_argument("--output", type=Path, default=REPORT_FILE)
     args = parser.parse_args()
 
-    real = session_totals(pd.read_csv(DATASET_FILE))
-    simulated = session_totals(pd.DataFrame(rows_from_database(args.site)))
-    report = {"rees46": describe(real), f"site_{args.site}": describe(simulated)}
-    write_json(report, REPORT_FILE)
+    site_ids = args.site or ["demo"]
+    report = {"rees46": describe(session_totals(pd.read_csv(DATASET_FILE)))}
+    for site_id in site_ids:
+        report[f"site_{site_id}"] = describe(session_totals(pd.DataFrame(rows_from_database(site_id))))
+    write_json(report, args.output)
 
-    print(f"{'':<26}{'REES46':>12}{args.site:>12}")
+    width = max(map(len, site_ids)) + 2
+    print(f"{'':<26}{'REES46':>12}" + "".join(f"{site_id:>{width}}" for site_id in site_ids))
     for key in report["rees46"]:
-        print(f"{key:<26}{str(report['rees46'][key]):>12}{str(report[f'site_{args.site}'][key]):>12}")
-    print(f"\nSaved {REPORT_FILE.relative_to(REPORT_FILE.parents[2])}")
+        print(f"{key:<26}{str(report['rees46'][key]):>12}"
+              + "".join(f"{str(report[f'site_{site_id}'][key]):>{width}}" for site_id in site_ids))
+    print(f"\nSaved {args.output}")
 
 
 if __name__ == "__main__":

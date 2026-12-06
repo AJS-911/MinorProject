@@ -1,4 +1,7 @@
+import bisect
+import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 EXIT_INTENT_SHARE = 0.7
 BUYER_TAB_SWITCH_SHARE = 0.1
@@ -6,12 +9,18 @@ EXIT_SIGNALS = ["pointer", "pointer", "tab_hidden"]
 SEARCH_WORDS = ["shoe", "bottle", "keyboard", "python", "yoga", "lamp", "watch", "jacket", "book", "bat", "kettle", "headphones"]
 PAYMENT_METHODS = ["cod", "upi", "card"]
 IDLE_THRESHOLD_SECONDS = 30
+REAL_GAPS_FILE = Path(__file__).with_name("real_gaps.json")
+
+
+def load_real_gaps():
+    return json.loads(REAL_GAPS_FILE.read_text())["quantiles"]
 
 
 class Journey:
-    def __init__(self, products, rng):
+    def __init__(self, products, rng, real_gaps=None):
         self.products = products
         self.rng = rng
+        self.real_gaps = real_gaps
         self.clock = datetime(2000, 1, 1, tzinfo=timezone.utc)
         self.cart = {}
         self.viewed = []
@@ -20,6 +29,27 @@ class Journey:
 
     def wait(self, low, high):
         self.clock += timedelta(seconds=self.rng.uniform(low, high))
+
+    def think(self, low, high):
+        if self.real_gaps:
+            self.pause(self.real_gap(low))
+        else:
+            self.wait(low, high)
+
+    def pause(self, seconds):
+        if seconds > IDLE_THRESHOLD_SECONDS:
+            self.clock += timedelta(seconds=IDLE_THRESHOLD_SECONDS)
+            self.add("IDLE", metadata={"idle_seconds": IDLE_THRESHOLD_SECONDS})
+            seconds -= IDLE_THRESHOLD_SECONDS
+        self.clock += timedelta(seconds=seconds)
+
+    def real_gap(self, minimum):
+        last = len(self.real_gaps) - 1
+        lowest = min(bisect.bisect_left(self.real_gaps, minimum), last - 1)
+        position = self.rng.uniform(lowest, last)
+        index = min(int(position), last - 1)
+        low, high = self.real_gaps[index], self.real_gaps[index + 1]
+        return max(minimum, low + (high - low) * (position - index))
 
     def add(self, event_type, product_id="", metadata=None):
         self.events.append({
@@ -51,7 +81,7 @@ class Journey:
 
     def view_product(self, product=None):
         product = product or self.rng.choice(self.products)
-        self.wait(2, 15)
+        self.think(2, 15)
         self.add("PRODUCT_CLICK", product["product_id"])
         self.visit(f"/product/{product['product_id']}")
         self.add("PRODUCT_VIEW", product["product_id"], {"category": product["category"], "price": product["price"]})
@@ -72,7 +102,7 @@ class Journey:
         product = self.rng.choice(in_stock)
         quantity = self.cart.get(product["product_id"], (product, 0))[1] + self.rng.choice([1, 1, 1, 2])
         self.cart[product["product_id"]] = (product, min(quantity, 10))
-        self.wait(3, 20)
+        self.think(3, 20)
         self.add("ADD_TO_CART", product["product_id"], {"quantity": self.cart[product["product_id"]][1], **self.cart_totals()})
 
     def remove_from_cart(self):
@@ -262,12 +292,12 @@ def response(persona, intervention_type):
     return settings["responses"].get(intervention_type, settings["default_response"])
 
 
-def plan_session(products, rng):
+def plan_session(products, rng, real_gaps=None):
     names = list(PERSONAS)
     persona = rng.choices(names, weights=[PERSONAS[name]["share"] for name in names])[0]
     will_buy = rng.random() < PERSONAS[persona]["purchase_probability"]
 
-    journey = Journey(products, rng)
+    journey = Journey(products, rng, real_gaps)
     journey.start()
     PERSONAS[persona]["behave"](journey, will_buy)
     return persona, will_buy, journey

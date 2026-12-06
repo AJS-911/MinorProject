@@ -1,17 +1,24 @@
 import argparse
 import math
+from itertools import combinations
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+from scipy.stats import norm
 
 from evaluation.evaluate import write_json
-from evaluation.simulation_report import Z_95, compare, proportion
+from evaluation.simulation_report import Z_95, compare, proportion, significant
+from simulator.personas import PERSONAS, response
 from src.config import REPORTS_DIR
 from src.db import connect
 
 REPORT_FILE = REPORTS_DIR / "policy_experiment.json"
+NO_ACTION = "NONE"
 MIN_SHOWN = 30
-CURVE_PARTS = 3
+PARTS = 3
+BOOTSTRAP_SAMPLES = 2000
+BOOTSTRAP_SEED = 7
 
 SESSIONS_QUERY = (
     "SELECT s.session_id, s.status, s.started_at, s.is_holdout, "
@@ -19,7 +26,7 @@ SESSIONS_QUERY = (
     "FROM sessions s WHERE s.session_id = ANY(%s)"
 )
 DECISIONS_QUERY = (
-    "SELECT session_id, created_at, type, segment, eligible, propensity, holdout, shown "
+    "SELECT session_id, created_at, type, priority, segment, eligible, propensity, holdout, shown "
     "FROM interventions WHERE session_id = ANY(%s) AND segment <> '' ORDER BY created_at"
 )
 
@@ -28,6 +35,7 @@ def load_run(log_file):
     if not log_file.exists():
         raise SystemExit(f"{log_file} not found. Run evaluation.policy_experiment first.")
     log = pd.read_csv(log_file)
+    log["number"] = range(1, len(log) + 1)
     session_ids = log["session_id"].tolist()
     with connect() as conn:
         sessions = pd.DataFrame(conn.execute(SESSIONS_QUERY, (session_ids,)).fetchall())
@@ -36,12 +44,15 @@ def load_run(log_file):
     sessions = log.merge(sessions, on="session_id")
     sessions = sessions[sessions["status"].isin(["converted", "abandoned"])].copy()
     sessions["converted"] = (sessions["status"] == "converted").astype(float)
-    decisions = decisions.merge(sessions[["session_id", "converted"]], on="session_id")
-    return sessions.sort_values("started_at").reset_index(drop=True), decisions.reset_index(drop=True)
+    sessions["effect"] = sessions["converted"] - (sessions["planned_outcome"] == "converted").astype(float)
+    columns = ["session_id", "number", "persona", "planned_outcome", "converted"]
+    decisions = decisions.merge(sessions[columns], on="session_id")
+    return sessions.sort_values("number").reset_index(drop=True), decisions.reset_index(drop=True)
 
 
-def shown_treated(decisions):
-    return decisions[~decisions["holdout"].astype(bool) & decisions["shown"].astype(bool)].copy()
+def delivered(decisions):
+    reached = decisions["shown"].astype(bool) | (decisions["type"] == NO_ACTION)
+    return decisions[~decisions["holdout"].astype(bool) & reached].copy()
 
 
 def online_result(sessions):
@@ -59,12 +70,119 @@ def online_result(sessions):
     return result
 
 
+def per_hundred(values):
+    return round(100 * float(np.mean(values)), 2) if len(values) else None
+
+
+def simulation_effect(sessions):
+    treated = sessions[~sessions["is_holdout"].astype(bool)]
+    effect = treated["effect"]
+    mean, error = float(effect.mean()), float(effect.std(ddof=1)) / math.sqrt(len(effect))
+    return {
+        "treated_sessions": len(treated),
+        "added_per_100": per_hundred(effect > 0),
+        "lost_per_100": per_hundred(effect < 0),
+        "net_per_100": per_hundred(effect),
+        "net_ci95": [round(100 * (mean - Z_95 * error), 2), round(100 * (mean + Z_95 * error), 2)],
+        "net_by_persona": {persona: per_hundred(group["effect"]) for persona, group in treated.groupby("persona")},
+    }
+
+
+def action_value(persona, planned_outcome, priority, action):
+    if action == NO_ACTION:
+        return 0.0
+    click, save = response(persona, action)
+    if planned_outcome == "converted":
+        return -(1 - click) * PERSONAS[persona]["annoyance"] if priority == "high" else 0.0
+    return click * save
+
+
+def options(row):
+    return [action for action in row.eligible if action != NO_ACTION] + [NO_ACTION]
+
+
+def with_values(decisions):
+    rows = delivered(decisions)
+    values = [{action: action_value(row.persona, row.planned_outcome, row.priority, action) for action in options(row)}
+              for row in rows.itertuples()]
+    rows["values"] = values
+    rows["value"] = [value[action] for value, action in zip(values, rows["type"])]
+    rows["ideal"] = [max(value.values()) for value in values]
+    rows["harmful_to_show"] = [all(score < 0 for action, score in value.items() if action != NO_ACTION) for value in values]
+    return rows
+
+
+def situation_ranking(rows):
+    scores = pd.DataFrame([(segment, action, score) for segment, value in zip(rows["segment"], rows["values"])
+                           for action, score in value.items()], columns=["segment", "action", "value"])
+    means = scores.groupby(["segment", "action"])["value"].mean().reset_index()
+    return {segment: group.sort_values("value", ascending=False)["action"].tolist() for segment, group in means.groupby("segment")}
+
+
+def best_in_situation(segment, value, ranking):
+    return value[next(action for action in ranking[segment] if action in value)]
+
+
+def oracle(rows, ranking):
+    best = [best_in_situation(segment, value, ranking) for segment, value in zip(rows["segment"], rows["values"])]
+    chosen, situation = rows["value"].mean(), float(np.mean(best))
+    return {
+        "delivered_decisions": len(rows),
+        "chosen_per_100": per_hundred(rows["value"]),
+        "best_per_situation_per_100": per_hundred(best),
+        "ideal_per_100": per_hundred(rows["ideal"]),
+        "share_of_situation_best": round(chosen / situation, 3) if situation else None,
+        "harmful_to_show_share": round(float(rows["harmful_to_show"].mean()), 3),
+        "nothing_chosen_share": round(float((rows["type"] == NO_ACTION).mean()), 3),
+    }
+
+
+def thirds(rows):
+    ordered = rows.sort_values("created_at")
+    size = len(ordered) // PARTS
+    return [ordered.iloc[number * size:(number + 1) * size] for number in range(PARTS)]
+
+
+def learning_by_third(rows):
+    return [per_hundred(part["value"]) for part in thirds(rows)]
+
+
+def choices_last_third(rows, ranking):
+    last = thirds(rows)[-1]
+    return {
+        segment: {
+            "decisions": len(group),
+            "best_action": ranking[segment][0],
+            "chosen": {action: round(float(share), 3) for action, share in group["type"].value_counts(normalize=True).head(3).items()},
+        }
+        for segment, group in last.groupby("segment")
+    }
+
+
+def paired(first, second, rng):
+    columns = ["number", "effect", "is_holdout", "persona", "planned_outcome"]
+    both = first[columns].merge(second[columns], on="number", suffixes=("_a", "_b"))
+    same = (both["persona_a"] == both["persona_b"]) & (both["planned_outcome_a"] == both["planned_outcome_b"])
+    both = both[~both["is_holdout_a"].astype(bool) & ~both["is_holdout_b"].astype(bool)]
+    difference = (both["effect_a"] - both["effect_b"]).to_numpy()
+    means = [difference[rng.integers(0, len(difference), len(difference))].mean() for _ in range(BOOTSTRAP_SAMPLES)]
+    error = difference.std(ddof=1) / math.sqrt(len(difference))
+    z_score = difference.mean() / error if error else 0.0
+    return {
+        "sessions": len(difference),
+        "same_shoppers": round(float(same.mean()), 4),
+        "net_difference_per_100": round(100 * float(difference.mean()), 2),
+        "ci95": [round(100 * float(np.percentile(means, 2.5)), 2), round(100 * float(np.percentile(means, 97.5)), 2)],
+        "p_value": significant(2 * norm.sf(abs(z_score))),
+    }
+
+
 def uplift_table(decisions):
     rows = []
     for segment, group in decisions.groupby("segment"):
         holdout = group[group["holdout"].astype(bool)]
         base = float(holdout["converted"].mean()) if len(holdout) else None
-        for action, treated in shown_treated(group).groupby("type"):
+        for action, treated in delivered(group).groupby("type"):
             if len(treated) < MIN_SHOWN:
                 continue
             rate = float(treated["converted"].mean())
@@ -79,46 +197,6 @@ def uplift_table(decisions):
                 })
             rows.append(row)
     return rows
-
-
-def best_actions(decisions):
-    best = {}
-    for segment, group in shown_treated(decisions).groupby("segment"):
-        rates = group.groupby("type")["converted"].agg(["mean", "size"])
-        rates = rates[rates["size"] >= MIN_SHOWN]
-        if len(rates) >= 2:
-            best[segment] = rates["mean"].idxmax()
-    return best
-
-
-def best_action_share(part, best):
-    known = part[part["segment"].map(lambda segment: segment in best)]
-    offered = known[[best[segment] in eligible for segment, eligible in zip(known["segment"], known["eligible"])]]
-    if offered.empty:
-        return None
-    chosen = [best[segment] == action for segment, action in zip(offered["segment"], offered["type"])]
-    return round(sum(chosen) / len(chosen), 3)
-
-
-def learning_curve(decisions, best):
-    treated = shown_treated(decisions)
-    size = len(treated) // CURVE_PARTS
-    parts = [treated.iloc[number * size:(number + 1) * size] for number in range(CURVE_PARTS)]
-    curve = {
-        "conversion_by_part": [round(float(part["converted"].mean()), 4) for part in parts],
-        "best_action_from_random_run": best,
-        "best_action_share_by_part": [best_action_share(part, best) for part in parts],
-        "segments": {},
-    }
-    for segment in sorted(treated["segment"].unique()):
-        first = parts[0][parts[0]["segment"] == segment]["type"].value_counts(normalize=True)
-        last = parts[-1][parts[-1]["segment"] == segment]["type"].value_counts(normalize=True)
-        if len(first) and len(last):
-            curve["segments"][segment] = {
-                "first_part": {action: round(float(share), 3) for action, share in first.items()},
-                "last_part": {action: round(float(share), 3) for action, share in last.items()},
-            }
-    return curve
 
 
 def action_estimates(rows):
@@ -172,92 +250,80 @@ def cross_fitted(rows, make_policy):
     return {key: round(sum(result[key] for result in results) / 2, 4) for key in results[0]}
 
 
-def off_policy(random_decisions, bandit_decisions):
-    logged = shown_treated(random_decisions)
-    bandit_estimates = action_estimates(shown_treated(bandit_decisions))
+def off_policy(logged_decisions, rules_decisions):
+    logged = delivered(logged_decisions)
     return {
         "logged_rows": len(logged),
-        "observed_random_policy": round(float(logged["converted"].mean()), 4),
+        "observed_logging_policy": round(float(logged["converted"].mean()), 4),
         "rules_policy": cross_fitted(logged, lambda train: rules_policy),
-        "greedy_from_random_logs": cross_fitted(logged, lambda train: greedy_policy(action_estimates(train))),
-        "greedy_from_bandit_run": cross_fitted(logged, lambda train: greedy_policy(bandit_estimates)),
-    }
-
-
-def focus_curve(decisions, segment):
-    treated = shown_treated(decisions)
-    treated = treated[treated["segment"] == segment]
-    size = len(treated) // CURVE_PARTS
-    parts = [treated.iloc[number * size:(number + 1) * size] for number in range(CURVE_PARTS)]
-    return {
-        "segment": segment,
-        "decisions": len(treated),
-        "share_by_part": [{action: round(float(share), 3) for action, share in part["type"].value_counts(normalize=True).items()}
-                          for part in parts],
-        "conversion_by_action": {action: {"shown": len(group), "bought": round(float(group["converted"].mean()), 4)}
-                                 for action, group in treated.groupby("type")},
-        "conversion_by_part": [round(float(part["converted"].mean()), 4) for part in parts],
+        "rules_policy_measured_online": round(float(delivered(rules_decisions)["converted"].mean()), 4),
+        "greedy_from_logs": cross_fitted(logged, lambda train: greedy_policy(action_estimates(train))),
     }
 
 
 def print_report(report):
-    print("Online results (sessions with a decision)")
-    for name, result in report["runs"].items():
-        treated, holdout = result.get("treated", {}), result.get("holdout", {})
-        line = f"  {name:<7} after a shown decision {result['conversion_after_shown_decision']} (n={result['shown_decisions']}); "
-        line += f"sessions: treated {treated.get('conversion_rate')} (n={treated.get('sessions')})"
-        line += f", holdout {holdout.get('conversion_rate')} (n={holdout.get('sessions')})"
-        if "treated_vs_holdout" in result:
-            difference = result["treated_vs_holdout"]
-            line += f", lift {difference['difference']} CI {difference['difference_ci95']} p={difference['z_test_p_value']}"
-        print(line)
-
-    print("\nUplift by segment and action (random run)")
-    for row in report["uplift_random_run"]:
-        print(f"  {row['segment']:<16} {row['action']:<24} shown {row['shown']:>4}  bought {row['conversion']:.3f}"
-              f"  holdout {row['holdout_conversion']}  lift {row['lift']} {row['lift_ci95']}")
-
-    learning = report["bandit_learning"]
-    print("\nBandit run: treated conversion by third:", learning["conversion_by_part"])
-    print("Bandit run: share choosing the random run's best action (when offered), by third:",
-          learning["best_action_share_by_part"])
-    print("\nOff-policy estimates from the random run:")
-    for name, value in report["off_policy"].items():
+    print("Exact effect in the simulation (per 100 treated sessions, from each shopper's planned outcome)")
+    for name, run in report["runs"].items():
+        effect, value = run["simulation_effect"], run["oracle"]
+        print(f"  {name:<12} net {effect['net_per_100']:+.2f} {effect['net_ci95']}  added {effect['added_per_100']:.2f}"
+              f"  lost {effect['lost_per_100']:.2f}  | per 100 decisions: chosen {value['chosen_per_100']:.2f}"
+              f", best per situation {value['best_per_situation_per_100']:.2f}, ideal {value['ideal_per_100']:.2f}"
+              f", nothing chosen {value['nothing_chosen_share']:.0%}  | by third {run['learning_by_third']}")
+    print("\nPaired comparisons on the same shoppers (net per 100 sessions, first minus second)")
+    for pair, result in report["paired"].items():
+        print(f"  {pair:<28} {result['net_difference_per_100']:+.2f} {result['ci95']}  p={result['p_value']}"
+              f"  sessions {result['sessions']}  same shoppers {result['same_shoppers']:.0%}")
+    print("\nTreated vs holdout sessions")
+    for name, run in report["runs"].items():
+        if "treated_vs_holdout" in run["online"]:
+            difference = run["online"]["treated_vs_holdout"]
+            print(f"  {name:<12} {difference['difference']:+.4f} {difference['difference_ci95']} p={difference['z_test_p_value']}")
+    print("\nOff-policy estimates from the logging run:")
+    for name, value in report.get("off_policy", {}).items():
         print(f"  {name}: {value}")
-    if "focused_bandit" in report:
-        focus = report["focused_bandit"]
-        print(f"\nFocused bandit run, {focus['segment']} ({focus['decisions']} shown decisions):")
-        for number, shares in enumerate(focus["share_by_part"], start=1):
-            print(f"  part {number}: {shares}")
-        print(f"  purchases after each action: {focus['conversion_by_action']}")
+
+
+def run_argument(text):
+    name, _, path = text.partition("=")
+    if not name or not path:
+        raise argparse.ArgumentTypeError("use name=path, for example random=data/policy_random.csv")
+    return name, Path(path)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Compare random, bandit and rules runs and replay policies offline")
-    parser.add_argument("--random-log", type=Path, required=True)
-    parser.add_argument("--bandit-log", type=Path, required=True)
-    parser.add_argument("--rules-log", type=Path, required=True)
-    parser.add_argument("--focus-log", type=Path, help="bandit run with only a few actions switched on")
-    parser.add_argument("--focus-segment", default="cart/high")
+    parser = argparse.ArgumentParser(description="Compare policy runs on the same simulated shoppers")
+    parser.add_argument("--run", type=run_argument, action="append", required=True,
+                        help="name=log file of a run; give one per policy")
+    parser.add_argument("--logging-run", default="random", help="random run used for the uplift table and off-policy estimates")
+    parser.add_argument("--rules-run", default="rules", help="rules run that checks the off-policy estimate")
+    parser.add_argument("--output", type=Path, default=REPORT_FILE)
     args = parser.parse_args()
 
-    runs = {"random": load_run(args.random_log), "bandit": load_run(args.bandit_log), "rules": load_run(args.rules_log)}
-    decisions = {name: run[1] for name, run in runs.items()}
+    runs = {name: load_run(path) for name, path in args.run}
+    valued = {name: with_values(decisions) for name, (_, decisions) in runs.items()}
+    ranking = situation_ranking(pd.concat(valued.values(), ignore_index=True))
+    rng = np.random.default_rng(BOOTSTRAP_SEED)
     report = {
-        "runs": {name: {**online_result(run[0]), "shown_decisions": len(shown_treated(run[1])),
-                        "conversion_after_shown_decision": round(float(shown_treated(run[1])["converted"].mean()), 4)}
-                 for name, run in runs.items()},
-        "uplift_random_run": uplift_table(decisions["random"]),
-        "bandit_learning": learning_curve(decisions["bandit"], best_actions(decisions["random"])),
-        "off_policy": off_policy(decisions["random"], decisions["bandit"]),
+        "runs": {
+            name: {
+                "online": online_result(sessions),
+                "simulation_effect": simulation_effect(sessions),
+                "oracle": oracle(valued[name], ranking),
+                "learning_by_third": learning_by_third(valued[name]),
+                "choices_last_third": choices_last_third(valued[name], ranking),
+            }
+            for name, (sessions, _) in runs.items()
+        },
+        "paired": {f"{first} vs {second}": paired(runs[first][0], runs[second][0], rng) for first, second in combinations(runs, 2)},
+        "best_action_by_situation": {segment: actions[0] for segment, actions in ranking.items()},
     }
-    if args.focus_log:
-        focus_sessions, focus_decisions = load_run(args.focus_log)
-        report["focused_bandit"] = {**focus_curve(focus_decisions, args.focus_segment),
-                                    "session_results": online_result(focus_sessions)}
-    write_json(report, REPORT_FILE)
+    if args.logging_run in runs:
+        report["uplift_logging_run"] = uplift_table(runs[args.logging_run][1])
+        if args.rules_run in runs:
+            report["off_policy"] = off_policy(runs[args.logging_run][1], runs[args.rules_run][1])
+    write_json(report, args.output)
     print_report(report)
-    print(f"\nSaved {REPORT_FILE.relative_to(REPORT_FILE.parents[2])}")
+    print(f"\nSaved {args.output}")
 
 
 if __name__ == "__main__":

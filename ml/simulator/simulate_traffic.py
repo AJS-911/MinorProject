@@ -9,7 +9,7 @@ from pathlib import Path
 
 import requests
 
-from simulator.personas import PERSONAS, plan_session, response
+from simulator.personas import PERSONAS, load_real_gaps, plan_session, response
 from src.config import API_URL, SIMULATION_LOG_FILE
 
 CRITICAL_EVENTS = {
@@ -19,6 +19,7 @@ CRITICAL_EVENTS = {
 BATCH_SIZE = 10
 MAX_ATTEMPTS = 5
 LOG_COLUMNS = ["session_id", "persona", "planned_outcome"]
+TIMINGS = ["rees46", "simple"]
 
 
 class SessionClosed(Exception):
@@ -92,10 +93,9 @@ def feedback_events(intervention, last_event, session_id, clicked):
 
 
 class SessionRun:
-    def __init__(self, http, api_url, rng):
+    def __init__(self, http, api_url):
         self.http = http
         self.api_url = api_url
-        self.rng = rng
 
     def run(self, session_id, token, persona, will_buy, journey):
         events = journey.events
@@ -122,15 +122,15 @@ class SessionRun:
         return converted
 
     def react(self, intervention, persona, journey, sent, converted):
-        events = journey.events
+        events, rng = journey.events, journey.rng
         click_probability, save_probability = response(persona, intervention["type"])
-        clicked = self.rng.random() < click_probability
+        clicked = rng.random() < click_probability
         still_open = sent < len(events)
         if clicked and not converted and still_open and events[-1]["event_type"] == "SESSION_END":
-            if self.rng.random() < save_probability:
+            if rng.random() < save_probability:
                 journey.buy_instead_of_leaving()
                 return clicked, True
-        annoyed = self.rng.random() < PERSONAS[persona]["annoyance"]
+        annoyed = rng.random() < PERSONAS[persona]["annoyance"]
         if converted and still_open and intervention["priority"] == "high" and not clicked and annoyed:
             journey.leave_instead_of_buying(sent)
             return clicked, False
@@ -141,11 +141,12 @@ def outcome_name(converted):
     return "converted" if converted else "abandoned"
 
 
-def simulate(session_count, seed, api_url, log_file, site_key="", delay=0.0):
-    rng = random.Random(seed)
+def simulate(session_count, seed, api_url, log_file, site_key="", delay=0.0, timing="rees46"):
+    plans = random.Random(seed)
+    real_gaps = load_real_gaps() if timing == "rees46" else None
     http = requests.Session()
     products = load_products(http, api_url)
-    session_run = SessionRun(http, api_url, rng)
+    session_run = SessionRun(http, api_url)
     outcomes = Counter()
 
     new_log = not log_file.exists()
@@ -156,7 +157,8 @@ def simulate(session_count, seed, api_url, log_file, site_key="", delay=0.0):
             log.writerow(LOG_COLUMNS)
 
         for number in range(1, session_count + 1):
-            persona, will_buy, journey = plan_session(products, rng)
+            persona, will_buy, journey = plan_session(products, plans, real_gaps)
+            journey.rng = random.Random(f"{seed}-{number}")
             session_id, token = create_session(http, api_url, site_key)
             log.writerow([session_id, persona, outcome_name(will_buy)])
             try:
@@ -188,10 +190,12 @@ def main():
     parser.add_argument("--log-file", type=Path, default=SIMULATION_LOG_FILE)
     parser.add_argument("--site-key", default="", help="site key of the store; empty means the demo store")
     parser.add_argument("--delay", type=float, default=0.0, help="seconds to wait between sessions")
+    parser.add_argument("--timing", choices=TIMINGS, default="rees46",
+                        help="rees46 samples the pauses between actions from real sessions; simple uses short fixed ranges")
     args = parser.parse_args()
 
     started = time.time()
-    outcomes = simulate(args.sessions, args.seed, args.api_url, args.log_file, args.site_key, args.delay)
+    outcomes = simulate(args.sessions, args.seed, args.api_url, args.log_file, args.site_key, args.delay, args.timing)
     print_outcomes(outcomes)
     print(f"Sessions and personas were added to {args.log_file}")
     print(f"\nDone in {time.time() - started:.0f}s. Wait about 3 minutes so abandoned sessions get closed, then build the dataset.")

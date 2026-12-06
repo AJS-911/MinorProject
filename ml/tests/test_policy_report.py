@@ -1,9 +1,13 @@
 import random
 import unittest
 
+import numpy as np
 import pandas as pd
 
-from evaluation.policy_report import action_estimates, best_action_share, estimate, greedy_policy, reward_model, rules_policy
+from evaluation.policy_report import (
+    NO_ACTION, action_estimates, action_value, estimate, greedy_policy, oracle, paired, reward_model, rules_policy,
+    simulation_effect, situation_ranking, with_values,
+)
 
 
 def logged_rows(count, seed=7):
@@ -13,13 +17,28 @@ def logged_rows(count, seed=7):
     for _ in range(count):
         action = rng.choice(list(rates))
         rows.append({
-            "segment": "cart/high",
+            "segment": "cart/hesitating",
             "eligible": ["REMINDER", "COUPON"],
             "type": action,
             "propensity": 0.5,
             "converted": float(rng.random() < rates[action]),
         })
     return pd.DataFrame(rows)
+
+
+def decision(persona, planned, action, eligible, priority="high", segment="cart/hesitating"):
+    return {"persona": persona, "planned_outcome": planned, "priority": priority, "type": action, "eligible": eligible,
+            "segment": segment, "holdout": False, "shown": action != NO_ACTION}
+
+
+def sessions(effects, holdout=None):
+    return pd.DataFrame({
+        "number": range(1, len(effects) + 1),
+        "effect": effects,
+        "is_holdout": holdout or [False] * len(effects),
+        "persona": ["cart_abandoner"] * len(effects),
+        "planned_outcome": ["abandoned"] * len(effects),
+    })
 
 
 class OffPolicyTest(unittest.TestCase):
@@ -34,19 +53,41 @@ class OffPolicyTest(unittest.TestCase):
     def test_greedy_policy_picks_the_best_eligible_action(self):
         rows = logged_rows(2000)
         choose = greedy_policy(action_estimates(rows))
-        self.assertEqual(choose({"segment": "cart/high", "eligible": ["REMINDER", "COUPON"]}), "COUPON")
-        self.assertEqual(choose({"segment": "cart/high", "eligible": ["REMINDER"]}), "REMINDER")
-        self.assertEqual(choose({"segment": "browse/low", "eligible": ["SOCIAL_PROOF", "RECOMMENDATION"]}), "SOCIAL_PROOF")
+        self.assertEqual(choose({"segment": "cart/hesitating", "eligible": ["REMINDER", "COUPON"]}), "COUPON")
+        self.assertEqual(choose({"segment": "cart/hesitating", "eligible": ["REMINDER"]}), "REMINDER")
+        self.assertEqual(choose({"segment": "browse/direct", "eligible": ["SOCIAL_PROOF", "RECOMMENDATION"]}), "SOCIAL_PROOF")
 
-    def test_best_action_share_counts_only_decisions_where_the_best_was_offered(self):
-        part = pd.DataFrame([
-            {"segment": "cart/high", "eligible": ["COUPON", "REMINDER"], "type": "COUPON"},
-            {"segment": "cart/high", "eligible": ["COUPON", "REMINDER"], "type": "REMINDER"},
-            {"segment": "cart/high", "eligible": ["REMINDER"], "type": "REMINDER"},
-            {"segment": "browse/low", "eligible": ["RECOMMENDATION"], "type": "RECOMMENDATION"},
-        ])
-        self.assertEqual(best_action_share(part, {"cart/high": "COUPON"}), 0.5)
-        self.assertIsNone(best_action_share(part, {"checkout/high": "HELP_CHAT"}))
+
+class SimulationTruthTest(unittest.TestCase):
+    def test_action_value_follows_the_simulated_shoppers(self):
+        self.assertAlmostEqual(action_value("cart_abandoner", "abandoned", "high", "COUPON"), 0.60 * 0.40)
+        self.assertAlmostEqual(action_value("focused_buyer", "converted", "high", "REMINDER"), -(1 - 0.20) * 0.05)
+        self.assertEqual(action_value("focused_buyer", "converted", "medium", "REMINDER"), 0.0)
+        self.assertEqual(action_value("focused_buyer", "converted", "high", NO_ACTION), 0.0)
+
+    def test_oracle_compares_the_choice_with_the_best_per_situation_and_the_ideal(self):
+        rows = with_values(pd.DataFrame([
+            decision("cart_abandoner", "abandoned", "REMINDER", ["REMINDER", "COUPON", NO_ACTION]),
+            decision("focused_buyer", "converted", "COUPON", ["REMINDER", "COUPON", NO_ACTION]),
+        ]))
+        result = oracle(rows, situation_ranking(rows))
+        chosen = (0.35 * 0.12 - (1 - 0.20) * 0.05) / 2
+        self.assertAlmostEqual(result["chosen_per_100"], round(100 * chosen, 2))
+        self.assertAlmostEqual(result["best_per_situation_per_100"], round(100 * (0.24 - 0.8 * 0.05) / 2, 2))
+        self.assertAlmostEqual(result["ideal_per_100"], 12.0)
+        self.assertEqual(result["harmful_to_show_share"], 0.5)
+
+    def test_simulation_effect_counts_saved_and_lost_treated_sessions(self):
+        effect = simulation_effect(sessions([1, 0, 0, -1, 1], holdout=[False, False, False, False, True]))
+        self.assertEqual((effect["added_per_100"], effect["lost_per_100"], effect["net_per_100"]), (25.0, 25.0, 0.0))
+
+    def test_paired_comparison_uses_the_same_shoppers(self):
+        first, second = sessions([1, 1, 0, 0] * 50), sessions([0, 1, 0, -1] * 50)
+        result = paired(first, second, np.random.default_rng(1))
+        self.assertEqual(result["same_shoppers"], 1.0)
+        self.assertEqual(result["net_difference_per_100"], 50.0)
+        self.assertLess(result["ci95"][0], 50.0)
+        self.assertGreater(result["ci95"][0], 30.0)
 
 
 if __name__ == "__main__":
