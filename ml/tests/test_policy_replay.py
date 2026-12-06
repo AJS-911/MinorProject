@@ -127,6 +127,8 @@ class LearningTest(unittest.TestCase):
         result = learn(data, random_test(Comparisons(), data, 1, rng, nothing_expected), rng, nothing_expected)
         self.assertGreater(result["preferred_another_share"], 0.95)
         self.assertGreater(result["value_per_100"], 18.0)
+        self.assertGreater(result["switches_gain_per_100"], 15.0)
+        self.assertEqual(result["wrong_switches_loss_per_100"], 0.0)
 
 
 if __name__ == "__main__":

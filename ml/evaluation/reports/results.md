@@ -8,9 +8,11 @@ The raw numbers are in the JSON files next to this file:
 - `metrics.json`: training and model comparison
 - `study.json`: calibration, thresholds and personas
 - `simulated_sessions.json`, `holdout_experiment.json` and `fallback_experiment.json`: simulator runs
-- `policy_experiment.json`: the seven policy runs of section 9 (two random tests, Thompson sampling warm and cold,
-  fixed rules, rules-first learning warm and cold), uplift and off-policy estimates
-- `policy_replay.json`: rules-first learning replayed after random tests of several sizes
+- `policy_experiment.json`: the seven policy runs of section 9's second and third rounds (two random tests, Thompson
+  sampling warm and cold, fixed rules, rules-first learning warm and cold), uplift and off-policy estimates
+- `policy_experiment_round4.json`: the fourth round's three runs next to the fixed rules and the third round's runs
+- `policy_replay.json`: rules-first learning replayed after random tests of several sizes, six ways to count the
+  evidence
 - `finetune_demo.json` and `real_vs_simulated.json`: real data and the demo store's own model
 
 ## 1. Dataset
@@ -195,10 +197,112 @@ API.
     378 ns, a learning decision 590 ns (it no longer samples) and 5.7 µs; k6 p95 5.62 ms with 0 % failed (8,255
     requests), API about 136 MiB.
 
-## 9. Which action works: policy experiments (6 Dec 2026)
+## 9. Which action works: policy experiments (6 and 7 Dec 2026)
 
 All numbers come from simulated shoppers. Each persona reacts differently to each action (`ml/simulator/personas.py`);
 those reactions are made up, so this section shows that logging, learning and measurement work, not real effects.
+
+**Fourth round: more of the evidence, counted against expectations (night of 6 to 7 Dec 2026).** The third round's
+learning mode was safe but never switched in 10,000 sessions, and the replay said it needs a random test of about
+50,000 decisions to beat the rules. Two ways to learn faster were tried, first in the replay and then online:
+
+- **A less noisy signal.** Inside a situation, purchases vary mostly because some shoppers would have bought anyway.
+  Subtracting each shopper's planned outcome (which only the simulator knows) would remove about 80 % of the variance
+  (0.158 → 0.029 in the random run). At the moment of the decision the model barely knows it: inside a situation its
+  risk score correlates with the planned outcome by at most 0.28 either way, except −0.57 for direct shoppers with a
+  cart. Counting each purchase against the purchase rate of its risk band and trigger removes about 5 % of the
+  variance (rates fitted on the rules run, measured on both random runs).
+- **Sharing evidence across situations.** The true difference between two actions often changes sign between
+  situations, because each situation holds a different mix of shoppers: a coupon beats showing nothing by 22.8 points
+  for hesitating shoppers with a cart but loses by 4.0 points for direct ones (who buy anyway and are sometimes
+  annoyed); a cheaper alternative beats a coupon by 9.7 points for comparing shoppers with a cart and loses by 21.3 for
+  hesitating ones. Sharing across situations as far as they agree (a random-effects estimate per pair of actions, as in
+  a meta-analysis) therefore helps little. Pooling inside a situation helps: compare a with r on every decision of the
+  situation where both could be shown, not only on decisions where the rules put r first.
+- **What the API does now.** Every decision of the situation where both actions could be shown counts; each purchase
+  counts against the expected rate of its risk band (tenths of the score) and trigger, pulled towards the site's rate
+  as if it had 20 more decisions; each side's spread comes from its own results. For plain purchases this is exactly
+  the third round's Beta estimate (the pinned chance in both test suites is unchanged). Among the actions that pass
+  the bar, the one with the largest estimated gain wins (before: the highest purchase rate). The adjustment also
+  corrects for the different shoppers behind the rules' different first choices: without it, pooling inside the
+  situation loses 0.04 per 100 decisions after the logged random run.
+
+`evaluation.policy_replay` now compares six ways to count the evidence (value per 100 decisions, 6 seeds; the rules
+reach 3.02 and the best action per situation about 4.5):
+
+| Random test before learning | Rules' choice only, purchases (third round) | Whole situation, purchases | Rules' choice only, against expectations | **Whole situation, against expectations (API)** | Also shared across situations | Whole situation, knowing who would have bought anyway |
+|---|---|---|---|---|---|---|
+| none | 2.96 | 2.96 | 2.96 | **2.96** | 2.96 | 2.96 |
+| the logged random run (10,864 decisions) | 2.96 | 2.92 | 2.96 | **2.95** | 2.96 | 3.02 |
+| 21,756 decisions | 3.00 | 3.05 | 3.01 | **3.09** | 3.08 | 3.30 |
+| 54,390 decisions | 3.24 | 3.32 | 3.28 | **3.39** | 3.26 | 3.78 |
+| 108,780 decisions | 3.42 | 3.52 | 3.42 | **3.56** | 3.50 | 4.00 |
+| 217,560 decisions | 3.72 | 3.85 | 3.70 | **3.81** | 3.74 | 4.23 |
+
+- The new rule needs about a third less random-test data for the same value: it reaches the third round's 3.24 after
+  about 38,000 random decisions instead of 54,390, and 3.42 after about 64,000 instead of 108,780 (interpolated). It
+  does not help before there is a random test: after the logged random run alone it stays at the rules' level minus
+  the tries (2.95).
+- Even a perfect signal would lift learning after the logged random run only to 3.02: at this scale the number of
+  decisions per situation limits learning as much as the noise does.
+- Sharing across situations is worse than pooling inside them once there is data (3.26 vs 3.39 after 54,390
+  decisions).
+- The seeds differ by ± 0.04 to 0.16, about as much as the gain of the new rule (0.09 to 0.15 from 21,756 to 108,780
+  decisions), so the gain was checked again with 12 seeds: 3.15 vs 3.05, 3.36 vs 3.23 and 3.61 vs 3.44 after 21,756,
+  54,390 and 108,780 random decisions, and 2.96 for both after the logged random run.
+- It makes a few more mistakes: once there is a random test its wrong switches cost 0.003 to 0.016 per 100 decisions
+  (the third round's rule 0 to 0.002), while all its switches together add 0.12 to 0.86 (the third round's 0.04 to
+  0.76). After the logged random run alone its switches cost 0.01.
+
+**Online test.** Five random tests ran first on other shoppers (seeds 3001 to 3005, 10,000 sessions each, one learning
+window, 54,207 decisions). Then, on the usual 10,000 shoppers (seed 2027) and with the API settings of the earlier
+rounds: the new rule learning from those random tests ("warm"), the third round's rule (code of `e692415`) learning
+from the same random tests and also from the new rule's warm run (its learning window was set back to the first random
+test), and the new rule from zero ("cold"). The fixed rules and the third round's runs are the earlier runs on the same
+shoppers.
+
+| Policy (10,000 sessions, the same shoppers) | Purchases added per 100 treated sessions (95 % CI) | Added / lost | Value per 100 decisions: first → last third | Rules' choice shown | Preferred another action | Treated vs holdout sessions |
+|---|---|---|---|---|---|---|
+| Fixed rules (second round) | +3.35 (2.97 to 3.73) | 3.42 / 0.07 | 3.02: 2.88 → 3.11 | 100 % | — | +5.2 points, p = 0.002 |
+| **New rule, after 54,207 random decisions** | **+3.70** (3.31 to 4.09) | 3.74 / 0.04 | **3.32**: 3.13 → 3.39 | 90 % | 5.6 % | +4.2 points, p = 0.01 |
+| Third round's rule, after the same random decisions and the new rule's run | +3.79 (3.39 to 4.19) | 3.85 / 0.06 | 3.37: 3.13 → 3.42 | 89 % | 6.5 % | +4.6 points, p = 0.004 |
+| New rule, from zero | +3.22 (2.84 to 3.59) | 3.28 / 0.07 | 2.96: 2.77 → 3.01 | 96 % | 0 % | +4.1 points, p = 0.01 |
+| Third round's rule, after 10,864 random decisions (third round) | +3.23 (2.86 to 3.60) | 3.28 / 0.06 | 2.96: 2.81 → 3.02 | 96 % | 0 % | +6.2 points, p < 0.001 |
+| Third round's rule, from zero (third round) | +3.38 (3.00 to 3.75) | 3.43 / 0.06 | 2.98: 2.84 → 3.06 | 96 % | 0 % | +4.0 points, p = 0.01 |
+
+| Same shoppers, first minus second (per 100 sessions) | Difference (95 % bootstrap CI) | p |
+|---|---|---|
+| New rule after the random tests − fixed rules | **+0.27** (0.10 to 0.44) | 0.002 |
+| Third round's rule after the same random tests − fixed rules | +0.39 (0.21 to 0.59) | < 0.001 |
+| New rule − third round's rule, both after the random tests | −0.10 (−0.26 to 0.06) | 0.23 |
+| Fixed rules − new rule from zero | +0.10 (0.04 to 0.18) | 0.01 |
+| Third round's rule from zero − new rule from zero | +0.07 (−0.01 to 0.17) | 0.11 |
+| New rule after the random tests − new rule from zero | +0.39 (0.21 to 0.58) | < 0.001 |
+
+- **Learning beats the fixed rules once a large random test has run:** +0.27 purchases per 100 sessions for the new
+  rule (p = 0.002) and +0.39 for the third round's rule (p < 0.001), on the same shoppers. It is the first time in four
+  rounds, and it matches the replay, which predicted 3.39 per 100 decisions after 54,390 random decisions (online 3.32).
+- **What it changed.** The new rule switched in 5.6 % of decisions. Its biggest switch, active from the first minute,
+  showed the delivery date instead of shipping information to hesitating shoppers at checkout (398 decisions, true gain
+  +6.9 points). It also showed trust instead of compare help at checkout (+6.3), a cheaper alternative instead of trust
+  to comparing shoppers with a cart (+5.1), free-shipping progress and the cart reminder to hesitating shoppers with a
+  cart (+13.4 and +2.5), and made three small switches. Two switches were wrong: the popular product instead of trust
+  for direct shoppers with a cart (22 decisions, −6.5 points; across that situation trust is better by only 1.9, so
+  pooling diluted the gap and noise did the rest) and a reminder instead of shipping information at checkout
+  (3 decisions, −0.8). Together the switches added 0.34 per 100 decisions, the wrong ones cost 0.01 and the tries 0.05.
+- **Online the two rules cannot be told apart** (−0.10, p = 0.23), and the comparison favours the third round's rule:
+  it ran second, so it also learned from the new rule's run, and it showed trust at checkout from its first minute
+  (213 decisions) because the new rule had already shown trust there 73 times. It switched in four situations, all
+  right (+0.43 per 100 decisions). The replay, which gives both rules the same data, is the fair comparison.
+- **From zero the new rule behaves like the third round's:** it never switched in 10,000 sessions, its tries cost 0.055
+  per 100 decisions (0.043 for the third round's), and it trails the fixed rules by 0.10 per 100 sessions (p = 0.01).
+- **The random tests are expensive.** They added +2.17 to +2.47 per 100 sessions (the fixed rules +3.35); per decision
+  they were worth 1.93 against the rules' 3.02, so the 54,207 decisions cost about 590 purchases. At 0.3 per 100
+  decisions the learning mode repays that after about 200,000 decisions: worth it for a large store, not a small one.
+- **Conclusion.** Counting every decision of the situation, against expectations, makes better use of a random test
+  (about a third less data in the replay) without hurting before one. A less noisy signal from the model is limited:
+  the risk score explains about 5 % of the noise, while knowing who would buy anyway would explain 80 %. Sharing across
+  situations does not help in this store, because the best action really differs between situations.
 
 **Third round: learning that starts from the rules.** The second round (below) showed that the fixed rules beat
 Thompson sampling. The learning mode now starts from the rules instead:
@@ -267,7 +371,7 @@ decisions. Six seeds each:
 | 21,756 decisions | 3.00 | 0.9 % | about 240 |
 | 54,390 decisions | 3.24 (± 0.09) | 6.3 % | about 610 |
 | 108,780 decisions | 3.42 (± 0.16) | 8.9 % | about 1,220 |
-| 217,560 decisions | 3.71 (± 0.06) | 13.8 % | about 2,440 |
+| 217,560 decisions | 3.72 (± 0.07) | 13.8 % | about 2,440 |
 
 - Without a random test the learner stays at the rules' level minus the 5 % it spends trying other actions
   (2.96 vs 3.02). A random choice is worth 1.90 per 100 decisions, so a random test costs about 1.1 purchases per 100
@@ -493,10 +597,23 @@ python -m evaluation.policy_report --run random=data/policy_v2_random.csv --run 
   --run random_repeat=data/policy_v3_random.csv --run rules_first_warm=data/policy_v3_rules_first_warm.csv \
   --run rules_first_cold=data/policy_v3_rules_first_cold.csv
 python -m evaluation.policy_replay --contexts data/policy_v2_rules.csv --random-run data/policy_v2_random.csv --passes 2,5,10,20 --seeds 6
+python -m evaluation.policy_experiment --selection random --seed 3001 --sessions 10000 --delay 0.05 --log-file data/policy_v4_random_3001.csv
+for seed in 3002 3003 3004 3005; do
+  python -m evaluation.policy_experiment --selection random --seed $seed --sessions 10000 --delay 0.05 --keep-learning --log-file data/policy_v4_random_$seed.csv
+done
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --keep-learning --log-file data/policy_v4_warm.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --keep-learning --log-file data/policy_v4_third_round_warm.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --log-file data/policy_v4_cold.csv
+python -m evaluation.policy_report --run rules=data/policy_v2_rules.csv --run r3_warm=data/policy_v3_rules_first_warm.csv \
+  --run r3_cold=data/policy_v3_rules_first_cold.csv --run r4_warm=data/policy_v4_warm.csv \
+  --run r4_old_rule_warm=data/policy_v4_third_round_warm.csv --run r4_cold=data/policy_v4_cold.csv \
+  --output evaluation/reports/policy_experiment_round4.json
 ```
 
-The `policy_v2` bandit runs used Thompson sampling, the learning mode until commit `07797f3`; with the current code
-`--selection bandit` is the rules-first learning mode of the third round.
+The `policy_v2` bandit runs used Thompson sampling, the learning mode until commit `07797f3`; the third round's
+rules-first runs and `policy_v4_third_round_warm` need the code of commit `e692415`. With the current code
+`--selection bandit` is the fourth round's learning mode. Before `policy_v4_third_round_warm`, the demo site's
+`learning_since` was set back to the start of the first fourth-round random test.
 
 Each run leaves the demo site in its own mode, with its webhook events switched off so that thousands of simulated
 abandoned carts do not reach the store's receiver: switch it back to fixed rules, all actions on, the ₹5,000 coupon

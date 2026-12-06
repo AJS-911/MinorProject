@@ -5,72 +5,506 @@
   "exploration_rate": 0.05,
   "confidence": 0.95,
   "prior_decisions": 10,
+  "risk_bands": 10,
+  "expected_decisions": 20,
   "learning": {
-    "no random test": {
-      "value_per_100": 2.96,
-      "value_spread": 0.01,
-      "by_third": [
-        2.83,
-        3.01,
-        3.05
-      ],
-      "preferred_another_share": 0.0,
-      "seeds": 6
+    "rules_purchases": {
+      "description": "decisions where the rules picked the same action, purchases (third round)",
+      "starts": {
+        "no random test": {
+          "value_per_100": 2.96,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            3.01,
+            3.05
+          ],
+          "preferred_another_share": 0.0,
+          "switches_gain_per_100": 0.0,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "the logged random run (10864 decisions)": {
+          "value_per_100": 2.96,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            3.01,
+            3.05
+          ],
+          "preferred_another_share": 0.004,
+          "switches_gain_per_100": 0.0,
+          "wrong_switches_loss_per_100": -0.002,
+          "seeds": 6
+        },
+        "a random test of 21756 decisions": {
+          "value_per_100": 3.0,
+          "value_spread": 0.04,
+          "by_third": [
+            2.86,
+            3.06,
+            3.08
+          ],
+          "preferred_another_share": 0.009,
+          "switches_gain_per_100": 0.036,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "a random test of 54390 decisions": {
+          "value_per_100": 3.24,
+          "value_spread": 0.09,
+          "by_third": [
+            3.07,
+            3.3,
+            3.35
+          ],
+          "preferred_another_share": 0.063,
+          "switches_gain_per_100": 0.285,
+          "wrong_switches_loss_per_100": -0.002,
+          "seeds": 6
+        },
+        "a random test of 108780 decisions": {
+          "value_per_100": 3.42,
+          "value_spread": 0.16,
+          "by_third": [
+            3.27,
+            3.49,
+            3.49
+          ],
+          "preferred_another_share": 0.089,
+          "switches_gain_per_100": 0.465,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "a random test of 217560 decisions": {
+          "value_per_100": 3.72,
+          "value_spread": 0.07,
+          "by_third": [
+            3.54,
+            3.81,
+            3.79
+          ],
+          "preferred_another_share": 0.138,
+          "switches_gain_per_100": 0.759,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        }
+      }
     },
-    "the logged random run (10864 decisions)": {
-      "value_per_100": 2.96,
-      "value_spread": 0.01,
-      "by_third": [
-        2.83,
-        3.01,
-        3.05
-      ],
-      "preferred_another_share": 0.004,
-      "seeds": 6
+    "situation_purchases": {
+      "description": "every decision in the situation, purchases",
+      "starts": {
+        "no random test": {
+          "value_per_100": 2.96,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            3.01,
+            3.05
+          ],
+          "preferred_another_share": 0.0,
+          "switches_gain_per_100": 0.0,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "the logged random run (10864 decisions)": {
+          "value_per_100": 2.92,
+          "value_spread": 0.02,
+          "by_third": [
+            2.82,
+            2.95,
+            3.0
+          ],
+          "preferred_another_share": 0.018,
+          "switches_gain_per_100": -0.038,
+          "wrong_switches_loss_per_100": -0.04,
+          "seeds": 6
+        },
+        "a random test of 21756 decisions": {
+          "value_per_100": 3.05,
+          "value_spread": 0.09,
+          "by_third": [
+            2.93,
+            3.12,
+            3.12
+          ],
+          "preferred_another_share": 0.035,
+          "switches_gain_per_100": 0.093,
+          "wrong_switches_loss_per_100": -0.015,
+          "seeds": 6
+        },
+        "a random test of 54390 decisions": {
+          "value_per_100": 3.32,
+          "value_spread": 0.08,
+          "by_third": [
+            3.16,
+            3.41,
+            3.38
+          ],
+          "preferred_another_share": 0.088,
+          "switches_gain_per_100": 0.364,
+          "wrong_switches_loss_per_100": -0.005,
+          "seeds": 6
+        },
+        "a random test of 108780 decisions": {
+          "value_per_100": 3.52,
+          "value_spread": 0.12,
+          "by_third": [
+            3.4,
+            3.6,
+            3.56
+          ],
+          "preferred_another_share": 0.136,
+          "switches_gain_per_100": 0.565,
+          "wrong_switches_loss_per_100": -0.015,
+          "seeds": 6
+        },
+        "a random test of 217560 decisions": {
+          "value_per_100": 3.85,
+          "value_spread": 0.08,
+          "by_third": [
+            3.71,
+            3.95,
+            3.87
+          ],
+          "preferred_another_share": 0.196,
+          "switches_gain_per_100": 0.892,
+          "wrong_switches_loss_per_100": -0.026,
+          "seeds": 6
+        }
+      }
     },
-    "a random test of 21756 decisions": {
-      "value_per_100": 3.0,
-      "value_spread": 0.04,
-      "by_third": [
-        2.86,
-        3.06,
-        3.08
-      ],
-      "preferred_another_share": 0.009,
-      "seeds": 6
+    "rules_expected": {
+      "description": "decisions where the rules picked the same action, purchases against expectations",
+      "starts": {
+        "no random test": {
+          "value_per_100": 2.96,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            3.01,
+            3.05
+          ],
+          "preferred_another_share": 0.0,
+          "switches_gain_per_100": 0.0,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "the logged random run (10864 decisions)": {
+          "value_per_100": 2.96,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            3.01,
+            3.05
+          ],
+          "preferred_another_share": 0.001,
+          "switches_gain_per_100": 0.001,
+          "wrong_switches_loss_per_100": -0.001,
+          "seeds": 6
+        },
+        "a random test of 21756 decisions": {
+          "value_per_100": 3.01,
+          "value_spread": 0.06,
+          "by_third": [
+            2.87,
+            3.07,
+            3.09
+          ],
+          "preferred_another_share": 0.016,
+          "switches_gain_per_100": 0.045,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "a random test of 54390 decisions": {
+          "value_per_100": 3.28,
+          "value_spread": 0.12,
+          "by_third": [
+            3.11,
+            3.34,
+            3.39
+          ],
+          "preferred_another_share": 0.066,
+          "switches_gain_per_100": 0.324,
+          "wrong_switches_loss_per_100": -0.003,
+          "seeds": 6
+        },
+        "a random test of 108780 decisions": {
+          "value_per_100": 3.42,
+          "value_spread": 0.15,
+          "by_third": [
+            3.28,
+            3.5,
+            3.47
+          ],
+          "preferred_another_share": 0.088,
+          "switches_gain_per_100": 0.464,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "a random test of 217560 decisions": {
+          "value_per_100": 3.7,
+          "value_spread": 0.09,
+          "by_third": [
+            3.51,
+            3.81,
+            3.77
+          ],
+          "preferred_another_share": 0.138,
+          "switches_gain_per_100": 0.741,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        }
+      }
     },
-    "a random test of 54390 decisions": {
-      "value_per_100": 3.24,
-      "value_spread": 0.09,
-      "by_third": [
-        3.07,
-        3.3,
-        3.35
-      ],
-      "preferred_another_share": 0.063,
-      "seeds": 6
+    "situation_expected": {
+      "description": "every decision in the situation, purchases against expectations (the API)",
+      "starts": {
+        "no random test": {
+          "value_per_100": 2.96,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            3.01,
+            3.05
+          ],
+          "preferred_another_share": 0.0,
+          "switches_gain_per_100": 0.0,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "the logged random run (10864 decisions)": {
+          "value_per_100": 2.95,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            2.98,
+            3.05
+          ],
+          "preferred_another_share": 0.006,
+          "switches_gain_per_100": -0.009,
+          "wrong_switches_loss_per_100": -0.012,
+          "seeds": 6
+        },
+        "a random test of 21756 decisions": {
+          "value_per_100": 3.09,
+          "value_spread": 0.09,
+          "by_third": [
+            2.95,
+            3.15,
+            3.16
+          ],
+          "preferred_another_share": 0.043,
+          "switches_gain_per_100": 0.123,
+          "wrong_switches_loss_per_100": -0.007,
+          "seeds": 6
+        },
+        "a random test of 54390 decisions": {
+          "value_per_100": 3.39,
+          "value_spread": 0.08,
+          "by_third": [
+            3.19,
+            3.48,
+            3.49
+          ],
+          "preferred_another_share": 0.092,
+          "switches_gain_per_100": 0.435,
+          "wrong_switches_loss_per_100": -0.003,
+          "seeds": 6
+        },
+        "a random test of 108780 decisions": {
+          "value_per_100": 3.56,
+          "value_spread": 0.08,
+          "by_third": [
+            3.43,
+            3.65,
+            3.61
+          ],
+          "preferred_another_share": 0.144,
+          "switches_gain_per_100": 0.612,
+          "wrong_switches_loss_per_100": -0.01,
+          "seeds": 6
+        },
+        "a random test of 217560 decisions": {
+          "value_per_100": 3.81,
+          "value_spread": 0.11,
+          "by_third": [
+            3.64,
+            3.92,
+            3.87
+          ],
+          "preferred_another_share": 0.178,
+          "switches_gain_per_100": 0.859,
+          "wrong_switches_loss_per_100": -0.016,
+          "seeds": 6
+        }
+      }
     },
-    "a random test of 108780 decisions": {
-      "value_per_100": 3.42,
-      "value_spread": 0.16,
-      "by_third": [
-        3.27,
-        3.49,
-        3.49
-      ],
-      "preferred_another_share": 0.089,
-      "seeds": 6
+    "shared_expected": {
+      "description": "also shared across situations as far as they agree, purchases against expectations",
+      "starts": {
+        "no random test": {
+          "value_per_100": 2.96,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            3.01,
+            3.05
+          ],
+          "preferred_another_share": 0.0,
+          "switches_gain_per_100": 0.0,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "the logged random run (10864 decisions)": {
+          "value_per_100": 2.96,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            3.01,
+            3.05
+          ],
+          "preferred_another_share": 0.011,
+          "switches_gain_per_100": -0.002,
+          "wrong_switches_loss_per_100": -0.004,
+          "seeds": 6
+        },
+        "a random test of 21756 decisions": {
+          "value_per_100": 3.08,
+          "value_spread": 0.09,
+          "by_third": [
+            2.92,
+            3.13,
+            3.17
+          ],
+          "preferred_another_share": 0.032,
+          "switches_gain_per_100": 0.11,
+          "wrong_switches_loss_per_100": -0.002,
+          "seeds": 6
+        },
+        "a random test of 54390 decisions": {
+          "value_per_100": 3.26,
+          "value_spread": 0.11,
+          "by_third": [
+            3.11,
+            3.33,
+            3.36
+          ],
+          "preferred_another_share": 0.072,
+          "switches_gain_per_100": 0.308,
+          "wrong_switches_loss_per_100": -0.0,
+          "seeds": 6
+        },
+        "a random test of 108780 decisions": {
+          "value_per_100": 3.5,
+          "value_spread": 0.09,
+          "by_third": [
+            3.36,
+            3.58,
+            3.55
+          ],
+          "preferred_another_share": 0.115,
+          "switches_gain_per_100": 0.545,
+          "wrong_switches_loss_per_100": -0.005,
+          "seeds": 6
+        },
+        "a random test of 217560 decisions": {
+          "value_per_100": 3.74,
+          "value_spread": 0.11,
+          "by_third": [
+            3.6,
+            3.85,
+            3.77
+          ],
+          "preferred_another_share": 0.157,
+          "switches_gain_per_100": 0.785,
+          "wrong_switches_loss_per_100": -0.006,
+          "seeds": 6
+        }
+      }
     },
-    "a random test of 217560 decisions": {
-      "value_per_100": 3.71,
-      "value_spread": 0.06,
-      "by_third": [
-        3.54,
-        3.81,
-        3.79
-      ],
-      "preferred_another_share": 0.138,
-      "seeds": 6
+    "situation_planned": {
+      "description": "every decision in the situation, knowing who would have bought anyway (impossible in a store)",
+      "starts": {
+        "no random test": {
+          "value_per_100": 2.96,
+          "value_spread": 0.01,
+          "by_third": [
+            2.83,
+            3.01,
+            3.05
+          ],
+          "preferred_another_share": 0.0,
+          "switches_gain_per_100": 0.0,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "the logged random run (10864 decisions)": {
+          "value_per_100": 3.02,
+          "value_spread": 0.06,
+          "by_third": [
+            2.87,
+            3.06,
+            3.12
+          ],
+          "preferred_another_share": 0.075,
+          "switches_gain_per_100": 0.055,
+          "wrong_switches_loss_per_100": -0.025,
+          "seeds": 6
+        },
+        "a random test of 21756 decisions": {
+          "value_per_100": 3.3,
+          "value_spread": 0.07,
+          "by_third": [
+            3.14,
+            3.4,
+            3.37
+          ],
+          "preferred_another_share": 0.068,
+          "switches_gain_per_100": 0.341,
+          "wrong_switches_loss_per_100": -0.001,
+          "seeds": 6
+        },
+        "a random test of 54390 decisions": {
+          "value_per_100": 3.78,
+          "value_spread": 0.14,
+          "by_third": [
+            3.61,
+            3.88,
+            3.85
+          ],
+          "preferred_another_share": 0.178,
+          "switches_gain_per_100": 0.828,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "a random test of 108780 decisions": {
+          "value_per_100": 4.0,
+          "value_spread": 0.05,
+          "by_third": [
+            3.83,
+            4.12,
+            4.06
+          ],
+          "preferred_another_share": 0.254,
+          "switches_gain_per_100": 1.057,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        },
+        "a random test of 217560 decisions": {
+          "value_per_100": 4.23,
+          "value_spread": 0.11,
+          "by_third": [
+            4.08,
+            4.37,
+            4.25
+          ],
+          "preferred_another_share": 0.375,
+          "switches_gain_per_100": 1.282,
+          "wrong_switches_loss_per_100": 0.0,
+          "seeds": 6
+        }
+      }
     }
   }
 }

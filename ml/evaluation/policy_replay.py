@@ -164,7 +164,7 @@ def logged(comparisons, rows, expected):
 
 
 def learn(contexts, comparisons, rng, expected):
-    pending, values, preferred_other = deque(), [], 0
+    pending, values, preferred_other, switches = deque(), [], 0, []
     for index, row in enumerate(contexts.itertuples()):
         if index % REFRESH_EVERY == 0:
             while pending and pending[0][0] <= index - OUTCOME_LAG:
@@ -174,18 +174,22 @@ def learn(contexts, comparisons, rng, expected):
         chosen = choices[rng.integers(len(choices))] if rng.random() < EXPLORATION_RATE else preferred
         propensity = EXPLORATION_RATE / len(choices) + (1 - EXPLORATION_RATE) * (chosen == preferred)
         preferred_other += preferred != choices[0]
+        if chosen == preferred != choices[0]:
+            switches.append(row.values[chosen] - row.values[choices[0]])
         pending.append((index, (row.segment, choices, chosen, propensity, purchase(row, chosen, rng), expected(row), "bandit")))
         values.append(row.values[chosen])
-    return summary(values, preferred_other)
+    return summary(values, preferred_other, switches)
 
 
-def summary(values, preferred_other):
-    values = np.asarray(values)
+def summary(values, preferred_other, switches):
+    values, switches = np.asarray(values), np.asarray(switches)
     size = len(values) // PARTS
     return {
         "value_per_100": round(100 * float(values.mean()), 2),
         "by_third": [round(100 * float(values[part * size:(part + 1) * size].mean()), 2) for part in range(PARTS)],
         "preferred_another_share": round(preferred_other / len(values), 3),
+        "switches_gain_per_100": round(100 * float(switches.sum()) / len(values), 3),
+        "wrong_switches_loss_per_100": round(100 * float(switches[switches < 0].sum()) / len(values), 3),
     }
 
 
@@ -195,6 +199,8 @@ def averaged(results):
         "value_spread": round(float(np.std([result["value_per_100"] for result in results])), 2),
         "by_third": np.mean([result["by_third"] for result in results], axis=0).round(2).tolist(),
         "preferred_another_share": round(float(np.mean([result["preferred_another_share"] for result in results])), 3),
+        "switches_gain_per_100": round(float(np.mean([result["switches_gain_per_100"] for result in results])), 3),
+        "wrong_switches_loss_per_100": round(float(np.mean([result["wrong_switches_loss_per_100"] for result in results])), 3),
         "seeds": len(results),
     }
 
@@ -220,7 +226,8 @@ def replay(contexts, random_rows, passes, seeds, names):
                 runs.append(learn(contexts, start(Comparisons(pooling), rng, expected), rng, expected))
             result = results[name]["starts"][start_name] = averaged(runs)
             print(f"  after {start_name}: {result['value_per_100']:.2f} per 100 decisions (± {result['value_spread']:.2f},"
-                  f" by third {result['by_third']}), another action preferred in {result['preferred_another_share']:.1%}", flush=True)
+                  f" by third {result['by_third']}), another action preferred in {result['preferred_another_share']:.1%},"
+                  f" switches {result['switches_gain_per_100']:+.3f} of which wrong {result['wrong_switches_loss_per_100']:+.3f}", flush=True)
     return results
 
 

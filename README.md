@@ -133,10 +133,10 @@ back — while keeping the code simple enough to explain line by line.
   importers for **GA4 BigQuery exports** and **Segment** e-commerce events use the same converter
 - Pretraining on REES46, per-site fine-tuning (continued XGBoost training), Platt calibration, threshold choice and a
   data-scarcity study, with upload to the API
-- Policy experiments (fixed rules, a random test, Thompson sampling and rules-first learning, cold or started from a
-  random test) on the same simulated shoppers: the exact effect of each policy, paired comparisons, how close each
-  policy gets to the best action per situation, how often it follows the rules, uplift per situation and action, and
-  off-policy estimates (IPS, SNIPS, direct method, doubly robust)
+- Policy experiments (fixed rules, a random test, Thompson sampling and two versions of rules-first learning, cold or
+  started from a random test) on the same simulated shoppers: the exact effect of each policy, paired comparisons, how
+  close each policy gets to the best action per situation, how often it follows the rules, uplift per situation and
+  action, and off-policy estimates (IPS, SNIPS, direct method, doubly robust)
 
 **Admin dashboard**
 - Login and a site selector
@@ -597,12 +597,27 @@ python -m evaluation.policy_report --run random=data/policy_v2_random.csv --run 
   --run random_repeat=data/policy_v3_random.csv --run rules_first_warm=data/policy_v3_rules_first_warm.csv \
   --run rules_first_cold=data/policy_v3_rules_first_cold.csv
 python -m evaluation.policy_replay --contexts data/policy_v2_rules.csv --random-run data/policy_v2_random.csv --passes 2,5,10,20 --seeds 6
+python -m evaluation.policy_experiment --selection random --seed 3001 --sessions 10000 --delay 0.05 --log-file data/policy_v4_random_3001.csv
+for seed in 3002 3003 3004 3005; do
+  python -m evaluation.policy_experiment --selection random --seed $seed --sessions 10000 --delay 0.05 --keep-learning --log-file data/policy_v4_random_$seed.csv
+done
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --keep-learning --log-file data/policy_v4_warm.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --keep-learning --log-file data/policy_v4_third_round_warm.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --log-file data/policy_v4_cold.csv
+python -m evaluation.policy_report --run rules=data/policy_v2_rules.csv --run r3_warm=data/policy_v3_rules_first_warm.csv \
+  --run r3_cold=data/policy_v3_rules_first_cold.csv --run r4_warm=data/policy_v4_warm.csv \
+  --run r4_old_rule_warm=data/policy_v4_third_round_warm.csv --run r4_cold=data/policy_v4_cold.csv \
+  --output evaluation/reports/policy_experiment_round4.json
 ```
 - Each run switches the demo site's selection mode, switches "show nothing" on and switches the site's webhook events
   off (so simulated abandoned carts do not reach the store). It restarts the site's learning window unless
   `--keep-learning` is given, so the warm run starts from what the random test showed. Put the site back in
   Admin → Settings afterwards.
 - The `policy_v2_*` runs are from the second round; the two Thompson-sampling runs need the code of commit `07797f3`.
+  The third round's rules-first runs need the code of commit `e692415`. In the fourth round the five random tests use
+  other shoppers (seeds 3001 to 3005) and keep one learning window; `policy_v4_third_round_warm` runs the code of
+  `e692415` after the site's `learning_since` is set back to the start of the first random test, so it learns from
+  the same random tests and also from the new rule's warm run.
 - `evaluation.policy_replay` replays the rules run's decisions with simulated purchases to show how much evidence the
   learning mode needs: it starts from no random test, from the logged random run, or from simulated random tests of
   several sizes. It compares six ways to count the evidence (`--variants`): only decisions where the rules picked the
@@ -613,7 +628,7 @@ python -m evaluation.policy_replay --contexts data/policy_v2_rules.csv --random-
   session. The runs keep `--timing simple` (the default here) so they stay comparable with earlier runs.
 - The report uses each shopper's planned outcome to count exactly the purchases a policy added or lost, compares runs
   on the same shoppers, and measures how close each policy gets to the best action per situation. It saves
-  `policy_experiment.json`.
+  `policy_experiment.json` (rounds two and three) or the file given with `--output` (`policy_experiment_round4.json`).
 
 **Real data and per-site models:**
 ```bash
@@ -989,7 +1004,8 @@ listed in its metadata):
   In 5 % of decisions it tries an eligible action at random, so the logged propensity is exactly 0.95 + 0.05/k for its
   choice and 0.05/k for the others. It counts only shown decisions (and decisions to show nothing) in finished sessions
   older than `LEARNING_DELAY_SECONDS`, refreshed every 30 seconds and when learning restarts. Until 6 Dec 2026 the
-  learning mode was Thompson sampling with estimates pooled across situations (`results.md` §9).
+  learning mode was Thompson sampling with estimates pooled across situations, and until 7 Dec it compared only
+  decisions where the rules put the same action first, with plain purchases (`results.md` §9).
 - The random test logs propensity 1/k for k eligible actions. From those logs, `evaluation.policy_report` estimates the
   value of other policies offline (inverse propensity scoring, its self-normalised version, the direct method and the
   doubly robust estimate, with the reward model and learned policies fitted on the other half of the data).
@@ -1032,28 +1048,43 @@ More details are in `ml/evaluation/reports/results.md`.
   After "show nothing", the behaviour situations and the pooled bandit estimates: k6 p95 5.01 ms with 0 % failed
   (8,255 requests), API about 133 MiB; a Thompson-sampling decision takes 52 µs (51.7 µs before). With learning from
   the rules: k6 p95 5.62 ms with 0 % failed (8,255 requests), API about 136 MiB; a learning decision takes 590 ns.
+  With the fourth round's learning: k6 p95 6.31 ms with 0 % failed (8,255 requests), API about 116 MiB; a learning
+  decision takes 618 ns.
 
-**Which action works (6 Dec 2026, simulated shoppers; details in `ml/evaluation/reports/results.md` §9):**
+**Which action works (6 and 7 Dec 2026, simulated shoppers; details in `ml/evaluation/reports/results.md` §9):**
 
 | Selection mode (the same 10,000 shoppers in every run) | Purchases added per 100 treated sessions (exact) | Value per 100 decisions, first → last third |
 |---|---|---|
 | Random test | +2.06 (95 % CI 1.76 to 2.36) | 1.83 → 1.91 |
 | Thompson sampling, started from the random test | +2.68 (2.33 to 3.02) | 2.10 → 2.56 |
 | Thompson sampling from zero | +2.43 (2.11 to 2.76) | 1.94 → 2.28 |
-| Learning from the rules, started from a random test | +3.23 (2.86 to 3.60) | 2.81 → 3.02 |
-| Learning from the rules, from zero | +3.38 (3.00 to 3.75) | 2.84 → 3.06 |
-| Fixed rules | **+3.35** (2.97 to 3.73) | 2.88 → 3.11 |
+| Learning from the rules (third round), after a random test of 10,864 decisions | +3.23 (2.86 to 3.60) | 2.81 → 3.02 |
+| Learning from the rules (third round), from zero | +3.38 (3.00 to 3.75) | 2.84 → 3.06 |
+| Fixed rules | +3.35 (2.97 to 3.73) | 2.88 → 3.11 |
+| Learning from the rules (fourth round), after random tests of 54,207 decisions | **+3.70** (3.31 to 4.09) | 3.13 → 3.39 |
+| Learning from the rules (third round's rule), after the same random tests and the run above | +3.79 (3.39 to 4.19) | 3.13 → 3.42 |
+| Learning from the rules (fourth round), from zero | +3.22 (2.84 to 3.59) | 2.77 → 3.01 |
 
-- The simulator knows each shopper's planned outcome, so these are exact counts of purchases added minus purchases
-  lost. Because every run met the same shoppers, a difference of half a purchase per 100 sessions is clear: learning
-  from the rules beats Thompson sampling by 0.55 (warm) and 0.86 (cold) per 100 sessions (p < 0.001) and stays within
-  0.1 of the rules, which are ahead by 0.09 and 0.05: the cost of its 5 % tries. A repeated random test on the same
-  shoppers matched the first (+0.13, p = 0.36).
-- Learning from the rules never switched in 10,000 sessions: action effects are a few points on purchase rates of 20
-  to 40 %, so purchases alone teach slowly. Replayed offline, it needs a random test of about 50,000 decisions before it
-  clearly beats the rules (3.24 vs 3.02 per 100 decisions; 3.71 after 217,560), and a random test costs about 1.1
-  purchases per 100 decisions while it runs. The best action per situation would be worth about 4.5 per 100 decisions,
-  the ideal choice for each persona 4.9.
+- The simulator knows each shopper's planned outcome, so these are exact counts of purchases added minus purchases lost.
+  Because every run met the same shoppers, a difference of half a purchase per 100 sessions is clear: in the third
+  round, learning from the rules beat Thompson sampling by 0.55 (warm) and 0.86 (cold) per 100 sessions (p < 0.001) and
+  stayed within 0.1 of the rules, which were ahead by 0.09 and 0.05: the cost of its 5 % tries. A repeated random test
+  on the same shoppers matched the first (+0.13, p = 0.36).
+- After random tests of 54,207 decisions on other shoppers, learning beats the fixed rules on the same shoppers:
+  +0.27 per 100 sessions with the fourth round's rule (95 % CI 0.10 to 0.44, p = 0.002) and +0.39 with the third
+  round's rule, which also learned from the fourth round's run (p < 0.001). Online the two rules cannot be told apart
+  (−0.10, p = 0.23). In the replay, with the same data for both, the fourth round's rule (every decision of the
+  situation, purchases against expectations) needs about a third less random-test data (3.39 vs 3.24 per 100 decisions
+  after 54,390 random decisions; 3.81 vs 3.72 after 217,560). Of its 10 switches online, 2 small ones were wrong
+  (0.01 per 100 decisions); the right ones added 0.35.
+- Without a large random test (none, or 10,864 decisions), learning never switched in 10,000 sessions: action effects
+  are a few points on purchase rates of 20 to 40 %, so purchases alone teach slowly, and it stays up to 0.1 behind the
+  rules (the cost of its 5 % tries). A random test costs about 1.1 purchases per 100 decisions while it runs (about 590
+  for 54,207 decisions), which a gain of 0.3 per 100 decisions repays after about 200,000 decisions. The best action per
+  situation would be worth about 4.5 per 100 decisions, the ideal choice for each persona 4.9.
+- A less noisy signal from the model is limited: inside a situation the risk score explains about 5 % of the noise,
+  while knowing who would buy anyway would explain 80 %. Sharing evidence across situations did not help, because the
+  best action really differs between situations.
 - Thompson sampling, the learning mode of the second round, learned during its runs but lost to the rules by 0.70
   (warm) and 0.91 (cold) per 100 sessions.
 - The first round (3,000 sessions, different shoppers per run) could not tell the policies apart: random 21.2 %,
@@ -1088,8 +1119,8 @@ More details are in `ml/evaluation/reports/results.md`.
 | Load | `make load` (or `k6 run tests/load/events_load.js`) | throughput, p95 latency and error rate |
 | Benchmarks | `make bench` | feature extraction, policy decision, prediction |
 
-**Latest run (6 Dec 2026, Docker Compose):** Go unit tests in all 14 packages that have tests, integration 20/20 plus both failure
-tests, Playwright 11/11, Python 21/21, k6 thresholds met.
+**Latest run (7 Dec 2026, Docker Compose):** Go unit tests in all 14 packages that have tests, integration 20/20 plus both failure
+tests, Playwright 11/11, Python 26/26, k6 thresholds met.
 
 **Test mode:** some tests need an intervention quickly. Start the API with `RISK_LOW_THRESHOLD=0.05`,
 `MIN_EVENTS_FOR_INTERVENTION=3`, `HOLDOUT_PERCENT=0` and keep `RATE_LIMIT_EVENTS_PER_MINUTE=120` for the flood test; for
@@ -1155,9 +1186,9 @@ Done in December: per-action uplift against the holdout, a learning policy that 
 pretraining and per-store fine-tuning. Still open:
 - Individual uplift models (T- or X-learners on the features at decision time) and contextual bandits on more than the
   stage and behaviour
-- Cheaper evidence for the learning mode: explore only the actions that could still beat the rules, and share what is
-  learned across situations; with purchases alone it needs a random test of about 100,000 decisions to clearly beat
-  the rules
+- Cheaper evidence for the learning mode: tries aimed at the actions that could still beat the rules, and a model of
+  who will buy anyway that knows more than the risk score (it explains about 5 % of the noise); with purchases alone it
+  still needs a random test of about 40,000 to 50,000 decisions to beat the rules
 - Rewards that include later purchases from saved carts and recovery emails
 - Automatic retraining and promotion of a challenger when it wins, and federated training across stores without
   sharing raw data
