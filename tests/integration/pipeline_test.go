@@ -48,14 +48,15 @@ func TestNoInterventionWhenThePageCloses(t *testing.T) {
 
 func TestInterventionOutcomeIsStored(t *testing.T) {
 	session := createSession(t)
-	status, result := sendEvents(t, session, shoppingSequence(session)...)
+	leaving := newEvent(session, "EXIT_INTENT", map[string]any{"metadata": map[string]any{"signal": "pointer"}})
+	status, result := sendEvents(t, session, append(shoppingSequence(session), leaving)...)
 	if status != http.StatusOK {
 		t.Fatalf("status %d, result %v", status, result)
 	}
 
 	intervention, ok := result["intervention"].(map[string]any)
 	if !ok {
-		t.Skip("no intervention was returned; start the API in test mode (RISK_LOW_THRESHOLD=0.05, MIN_EVENTS_FOR_INTERVENTION=3, HOLDOUT_PERCENT=0)")
+		t.Skip("no intervention was returned; start the API in test mode (HOLDOUT_PERCENT=0)")
 	}
 
 	metadata := map[string]any{"intervention_id": intervention["intervention_id"], "intervention_type": intervention["type"]}
