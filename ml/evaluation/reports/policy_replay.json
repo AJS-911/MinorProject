@@ -1,0 +1,76 @@
+{
+  "decisions": 10878,
+  "rules_per_100": 3.02,
+  "random_choice_per_100": 1.9,
+  "exploration_rate": 0.05,
+  "confidence": 0.95,
+  "prior_decisions": 10,
+  "learning": {
+    "no random test": {
+      "value_per_100": 2.96,
+      "value_spread": 0.01,
+      "by_third": [
+        2.83,
+        3.01,
+        3.05
+      ],
+      "preferred_another_share": 0.0,
+      "seeds": 6
+    },
+    "the logged random run (10864 decisions)": {
+      "value_per_100": 2.96,
+      "value_spread": 0.01,
+      "by_third": [
+        2.83,
+        3.01,
+        3.05
+      ],
+      "preferred_another_share": 0.004,
+      "seeds": 6
+    },
+    "a random test of 21756 decisions": {
+      "value_per_100": 3.0,
+      "value_spread": 0.04,
+      "by_third": [
+        2.86,
+        3.06,
+        3.08
+      ],
+      "preferred_another_share": 0.009,
+      "seeds": 6
+    },
+    "a random test of 54390 decisions": {
+      "value_per_100": 3.24,
+      "value_spread": 0.09,
+      "by_third": [
+        3.07,
+        3.3,
+        3.35
+      ],
+      "preferred_another_share": 0.063,
+      "seeds": 6
+    },
+    "a random test of 108780 decisions": {
+      "value_per_100": 3.42,
+      "value_spread": 0.16,
+      "by_third": [
+        3.27,
+        3.49,
+        3.49
+      ],
+      "preferred_another_share": 0.089,
+      "seeds": 6
+    },
+    "a random test of 217560 decisions": {
+      "value_per_100": 3.71,
+      "value_spread": 0.06,
+      "by_third": [
+        3.54,
+        3.81,
+        3.79
+      ],
+      "preferred_another_share": 0.138,
+      "seeds": 6
+    }
+  }
+}

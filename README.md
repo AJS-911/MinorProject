@@ -57,7 +57,7 @@ The core idea of the project in one sentence:
 | Session state | Every event updates a live session record in **Valkey** (an in-memory store). If Valkey loses the data, the state is rebuilt from **PostgreSQL**. |
 | Predict the outcome | 25 simple behavioral features are calculated and a machine learning model (Random Forest, exported to **ONNX**) gives a risk score between 0 and 1. A store can also get **its own model**: pretrained on real shoppers (the public REES46 dataset), fine-tuned on the store's sessions and calibrated. |
 | Can an intervention help? | A separate **policy** only offers actions that fit the moment: 14 actions, each with a rule and a minimum risk band (a coupon needs high risk and a cart above the minimum, free-shipping add-ons need a cart below the threshold, help chat needs a checkout in progress). Exit intent with a cart counts as high risk. Types the shopper dismissed or already saw are skipped. A **holdout group** (10 % of sessions) lets us measure whether interventions really change conversion. |
-| Which action? | The store chooses **fixed rules**, a **random test** or **Thompson sampling** (learns from purchases). The random test and Thompson sampling may also **show nothing**, so MIRA learns where a popup does more harm than good. Actions are learned per situation: where the shopper is (browsing, cart, checkout) and how they act (comparing, hesitating, going straight ahead). Every decision logs the options it had and the probability of its choice, so the effect of each action can be estimated later against the holdout and other policies can be replayed offline. |
+| Which action? | The store chooses **fixed rules**, a **random test** or **learning from its rules**: start with the action the rules pick and switch only when another action has clearly sold more to the same kind of shoppers. The random test and the learning mode may also **show nothing**, so MIRA learns where a popup does more harm than good. Actions are compared per situation: where the shopper is (browsing, cart, checkout) and how they act (comparing, hesitating, going straight ahead). Every decision logs the options it had and the probability of its choice, so the effect of each action can be estimated later against the holdout and other policies can be replayed offline. |
 | Many stores | Each store (a *site*) has a public key, allowed origins, action switches, offers, button links, **signed webhooks** to its own backend, a product feed and its own model. A one-line script (`mira.js`) adds MIRA to any store; actions the store wants to show itself (for example its own chat) arrive as browser events. |
 | Latency | The fast path only touches Valkey and the in-process model. Saving to the database happens in the background through **NATS**. If the model is slow, simple rules are used instead. |
 | Uncertainty | No intervention until the shopper has done at least 5 things; the rule-based fallback is only allowed to show low-priority messages. |
@@ -118,7 +118,7 @@ back — while keeping the code simple enough to explain line by line.
 - Model registry: a store's own models are kept in PostgreSQL, served per site, tested as a challenger on a share of new
   sessions and rolled back with one click; site models can carry calibration and their own risk bands
 - Intervention policy: risk bands, exit intent, eligibility per action, evidence gate, cooldown, budget, holdout, and
-  rules / random / Thompson-sampling selection with logged propensities; the last two can also choose to show nothing
+  rules / random / rules-first learning with logged propensities; the last two can also choose to show nothing
 - Store endpoints: orders, coupons with a daily budget, saved carts, delivery estimate and the help assistant
 - A webhook outbox that signs every message (HMAC-SHA256 with a timestamp) and retries for up to about 3 hours
 
@@ -133,9 +133,10 @@ back — while keeping the code simple enough to explain line by line.
   importers for **GA4 BigQuery exports** and **Segment** e-commerce events use the same converter
 - Pretraining on REES46, per-site fine-tuning (continued XGBoost training), Platt calibration, threshold choice and a
   data-scarcity study, with upload to the API
-- Policy experiments (rules vs random vs Thompson sampling, cold or started from a random test) on the same simulated
-  shoppers: the exact effect of each policy, paired comparisons, how close each policy gets to the best action per
-  situation, uplift per situation and action, and off-policy estimates (IPS, SNIPS, direct method, doubly robust)
+- Policy experiments (fixed rules, a random test, Thompson sampling and rules-first learning, cold or started from a
+  random test) on the same simulated shoppers: the exact effect of each policy, paired comparisons, how close each
+  policy gets to the best action per situation, how often it follows the rules, uplift per situation and action, and
+  off-policy estimates (IPS, SNIPS, direct method, doubly robust)
 
 **Admin dashboard**
 - Login and a site selector
@@ -143,7 +144,8 @@ back — while keeping the code simple enough to explain line by line.
 - Sessions explorer with filters, search and paging
 - Session detail with risk-over-time chart, event timeline, live state, and for every decision: the action, why, which
   options it had, how it was chosen and with what probability, and the coupon if one was given
-- Learning page: purchases after each action against the holdout, per situation, with a "start learning again" button
+- Learning page: purchases after each action against the holdout, per situation; what the rules pick, what the
+  learning mode shows and the comparisons behind it; and a "start learning again" button
 - Settings: demo mode, selection mode, every action on or off (or shown by the store's own page), offers, button links,
   webhooks (secret, test event, delivery log), product feed, the script tag for the store, and new sites
 - Model page: which model serves the site, challenger tests, rollback, sessions by model, and the base model's metrics
@@ -321,13 +323,13 @@ Mira Stream/
 │   │       ├── sites/            sites, their settings and validation, and the in-memory site registry (+ tests)
 │   │       ├── shop/             catalogue, store settings, orders, coupons, saved carts, delivery estimate, help assistant (+ tests)
 │   │       ├── webhooks/         signed webhook outbox with retries (+ tests)
-│   │       ├── learning/         purchases after each action per site and situation, for the bandit
+│   │       ├── learning/         each action compared with the rules' choice per site and situation, for the learning mode
 │   │       ├── money/            rupee formatting with Indian digit grouping (+ tests)
 │   │       ├── events/           event struct, event types, batch validation (+ tests)
 │   │       ├── sessions/         session state and its update rules, Valkey store, SQL, sweeper (+ tests)
 │   │       ├── features/         the 25 features and the Go/Python parity test
 │   │       ├── inference/        ONNX model loading, fallback, predictor, calibration, base and site models (+ tests)
-│   │       ├── policy/           the action table, gates, selection (rules, random, Thompson sampling) and texts (+ tests)
+│   │       ├── policy/           the action table, gates, selection (rules, random, rules-first learning) and texts (+ tests)
 │   │       ├── ingest/           the fast path: create session, process a batch, store facts and intervention decisions
 │   │       ├── worker/           NATS subscribers that write to PostgreSQL
 │   │       ├── admin/            admin login, dashboard queries, sites, learning and model handlers
@@ -366,7 +368,8 @@ Mira Stream/
 │   ├── training/                 train.py (three models on simulated data), pretrain.py (base model on REES46)
 │   ├── realdata/                 shared event converter, REES46 streaming import, GA4 and Segment importers, comparison
 │   ├── sites/finetune.py         fine-tunes the base model on one site, calibrates, picks thresholds, exports, uploads
-│   ├── evaluation/               evaluate.py, study.py, simulation_report.py, policy_experiment.py, policy_report.py
+│   ├── evaluation/               evaluate.py, study.py, simulation_report.py, policy_experiment.py, policy_report.py,
+│   │                             policy_replay.py
 │   │                             + reports/ (results.md, JSON, PNG plots)
 │   ├── export/export_onnx.py     converts the best model to ONNX and checks it
 │   ├── models/                   mira_risk_model.onnx + model_metadata.json (base model in the API image),
@@ -394,7 +397,7 @@ Mira Stream/
 | `apps/api/internal/inference/predictor.go` | Runs the ONNX model with a timeout and falls back to rules when needed. |
 | `apps/api/internal/inference/models.go` | Keeps the base model and every site's own models, and picks one per session. |
 | `apps/api/internal/policy/policy.go` | The action table: which actions fit the moment, the gates and the risk bands. |
-| `apps/api/internal/policy/selection.go` | Rules, random and Thompson-sampling selection with propensities. |
+| `apps/api/internal/policy/selection.go` | Rules, random and rules-first learning with propensities; the comparisons behind each switch. |
 | `apps/api/internal/ingest/interventions.go` | Gathers the store facts, asks the policy, issues coupons and logs the decision. |
 | `apps/api/internal/sites/model.go` | Site settings, defaults for new sites and the demo store, and validation. |
 | `apps/api/internal/webhooks/outbox.go` | Signs and sends webhooks with retries. |
@@ -406,6 +409,7 @@ Mira Stream/
 | `ml/training/train.py` and `ml/export/export_onnx.py` | Train, compare, pick and export the model. |
 | `ml/realdata/rees46.py` and `ml/sites/finetune.py` | Real data import, and fine-tuning a model for one site. |
 | `ml/evaluation/policy_report.py` | Compares selection modes and replays policies offline. |
+| `ml/evaluation/policy_replay.py` | Replays rules-first learning on logged decisions to show how much evidence it needs. |
 
 ---
 
@@ -486,7 +490,7 @@ Never commit real secrets. The `.env.example` files only contain harmless exampl
 | `MAX_INTERVENTIONS_PER_SESSION` | `2` | intervention budget |
 | `MIN_EVENTS_FOR_INTERVENTION` | `5` | minimum shopper actions before any intervention |
 | `HOLDOUT_PERCENT` | `10` | share of sessions in the holdout group (0–50); demo mode uses 0 for its site |
-| `LEARNING_DELAY_SECONDS` | `300` | a decision's outcome only counts for the bandit after this long, so purchases do not count before abandonments are closed |
+| `LEARNING_DELAY_SECONDS` | `300` | a decision's outcome only counts for the learning mode after this long, so purchases do not count before abandonments are closed |
 | `DEMO_WEBHOOK_URL` / `DEMO_WEBHOOK_SECRET` | empty | webhook URL and secret (≥ 32 characters) for the demo store; set both or neither |
 | `METRICS_PORT` | `9091` | private port for `/metrics` |
 
@@ -581,19 +585,27 @@ The report compares conversion with a z-test and Fisher's exact test and saves `
 latest results are summarised in `ml/evaluation/reports/results.md`.
 
 **Which action works (policy experiments):** start the API with `HOLDOUT_PERCENT=10`, `SESSION_END_GRACE_MINUTES=0`,
-`LEARNING_DELAY_SECONDS=75` and high rate limits, put `ADMIN_USERNAME` / `ADMIN_PASSWORD` in `ml/.env`, then:
+`LEARNING_DELAY_SECONDS=75` and high rate limits, put `ADMIN_USERNAME` / `ADMIN_PASSWORD` in `ml/.env`, switch the
+demo site's own model off in Admin → Model (the recorded runs used the base model), then:
 ```bash
-python -m evaluation.policy_experiment --selection random --seed 2027 --sessions 10000 --delay 0.05 --log-file data/policy_v2_random.csv
-python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --keep-learning --log-file data/policy_v2_bandit_warm.csv
+python -m evaluation.policy_experiment --selection random --seed 2027 --sessions 10000 --delay 0.05 --log-file data/policy_v3_random.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --keep-learning --log-file data/policy_v3_rules_first_warm.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --log-file data/policy_v3_rules_first_cold.csv
 python -m evaluation.policy_experiment --selection rules  --seed 2027 --sessions 10000 --delay 0.05 --log-file data/policy_v2_rules.csv
-python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --log-file data/policy_v2_bandit_cold.csv
-python -m evaluation.policy_report --run random=data/policy_v2_random.csv --run bandit_warm=data/policy_v2_bandit_warm.csv \
-  --run rules=data/policy_v2_rules.csv --run bandit_cold=data/policy_v2_bandit_cold.csv
+python -m evaluation.policy_report --run random=data/policy_v2_random.csv --run thompson_warm=data/policy_v2_bandit_warm.csv \
+  --run rules=data/policy_v2_rules.csv --run thompson_cold=data/policy_v2_bandit_cold.csv \
+  --run random_repeat=data/policy_v3_random.csv --run rules_first_warm=data/policy_v3_rules_first_warm.csv \
+  --run rules_first_cold=data/policy_v3_rules_first_cold.csv
+python -m evaluation.policy_replay --contexts data/policy_v2_rules.csv --random-run data/policy_v2_random.csv --passes 2,5,10,20 --seeds 6
 ```
 - Each run switches the demo site's selection mode, switches "show nothing" on and switches the site's webhook events
   off (so simulated abandoned carts do not reach the store). It restarts the site's learning window unless
-  `--keep-learning` is given, so the warm bandit starts from what the random test learned. Put the site back in
+  `--keep-learning` is given, so the warm run starts from what the random test showed. Put the site back in
   Admin → Settings afterwards.
+- The `policy_v2_*` runs are from the second round; the two Thompson-sampling runs need the code of commit `07797f3`.
+- `evaluation.policy_replay` replays the rules run's decisions with simulated purchases to show how much evidence the
+  learning mode needs: it starts from no random test, from the logged random run, or from simulated random tests of
+  several sizes. It saves `policy_replay.json`.
 - The same `--seed` gives every run the same shoppers (persona, plan and reactions), so runs are compared session by
   session. The runs keep `--timing simple` (the default here) so they stay comparable with earlier runs.
 - The report uses each shopper's planned outcome to count exactly the purchases a policy added or lost, compares runs
@@ -749,16 +761,17 @@ The search text, category and sort order live in the URL (`/?q=&category=&sort=`
 
 **Intervention workflow**
 evidence, budget and cooldown checks → risk band (low / medium / high; exit intent with a cart → high) → the actions
-that fit right now and are switched on → skip dismissed or already-used types → choose (rules, random or Thompson
-sampling; the last two may choose to show nothing) → for a coupon, issue a code → decision stored with its options
+that fit right now and are switched on → skip dismissed or already-used types → choose (rules, random or learning
+from the rules; the last two may choose to show nothing) → for a coupon, issue a code → decision stored with its options
 and probability (holdout sessions do not see it) → popup, or the store's own UI for actions it shows itself → outcome
 events → learning statistics → dashboard.
 
 **Learning workflow**
 every shown decision (and every decision to show nothing) and whether the session ended in a purchase → after
-`LEARNING_DELAY_SECONDS`, counted per site, situation (stage and behaviour) and action → each estimate starts from the
-action's rate across all situations → Thompson sampling picks the actions that led to purchases more often, while still
-trying the others (at least 5 % random) → the Learning page compares each action with the holdout.
+`LEARNING_DELAY_SECONDS`, each other action is compared with the rules' choice per site and situation (stage and
+behaviour), only on decisions where both could have been shown and weighted by 1/propensity → the rules' choice stays
+until another action is clearly better (95 %, adjusted for the number of actions compared), with 5 % of decisions
+trying another action → the Learning page shows each comparison and the holdout.
 
 **Model workflow for one store**
 the store's sessions (or a GA4 / Segment export) → features → continued training of the REES46 base model → Platt
@@ -954,14 +967,21 @@ listed in its metadata):
   selection mode and the situation: the session stage (browsing, cart, checkout) and the shopper's behaviour:
   **comparing** (6 or more product views or 2 searches), **hesitating** (a pause, a removed item or a checkout they
   left) or **direct** (neither). The risk band only decides which actions are allowed.
-- The random test and the bandit can also choose **NONE** (show nothing) next to the real actions. The decision is
-  logged like any other, nothing reaches the page, and no webhook is sent; fixed rules never choose it.
-- The bandit keeps a Beta(1 + 10m + purchases, 1 + 10(1 − m) + non-purchases) estimate per site, situation and action,
-  where m is the action's purchase rate across all situations (the site's overall rate for an action without data), so
-  a rare situation starts from what the action does elsewhere; the prior counts as at most 10 decisions, and never more
-  than the decisions behind m. It counts only shown decisions (and decisions to show nothing) in finished sessions that
-  are older than `LEARNING_DELAY_SECONDS`, picks an action by Thompson sampling and explores at random 5 % of the time;
-  its propensity is estimated from 200 sampled draws.
+- The random test and the learning mode can also choose **NONE** (show nothing) next to the real actions. The
+  decision is logged like any other, nothing reaches the page, and no webhook is sent; fixed rules never choose it.
+- The learning mode (`selection: bandit`) starts from the rules. For each site, situation and rules' choice r (the
+  first eligible action), it compares every other eligible action a with r, using only decisions where both were
+  eligible, made by the random test or the learning mode. Each decision counts 1/propensity within its group (the
+  selection mode, and whether the action was the mode's main choice or a try); per group, (Σw)²/Σw² is the number of
+  decisions it is worth, and the groups are pooled by that number, so a few rare tries do not drown out a whole random
+  test or hundreds of main choices. Both sides get a Beta estimate that starts at their
+  combined purchase rate, worth 10 decisions each, so an action without evidence counts as selling as well as r.
+- It switches to a only when P(a sells more than r) ≥ 1 − 0.05 / (number of alternatives): 95 % for one alternative,
+  99 % for five. Among the actions that pass, it takes the one with the highest purchase rate; otherwise it shows r.
+  In 5 % of decisions it tries an eligible action at random, so the logged propensity is exactly 0.95 + 0.05/k for its
+  choice and 0.05/k for the others. It counts only shown decisions (and decisions to show nothing) in finished sessions
+  older than `LEARNING_DELAY_SECONDS`, refreshed every 30 seconds and when learning restarts. Until 6 Dec 2026 the
+  learning mode was Thompson sampling with estimates pooled across situations (`results.md` §9).
 - The random test logs propensity 1/k for k eligible actions. From those logs, `evaluation.policy_report` estimates the
   value of other policies offline (inverse propensity scoring, its self-normalised version, the direct method and the
   doubly robust estimate, with the reward model and learned policies fitted on the other half of the data).
@@ -1002,7 +1022,8 @@ More details are in `ml/evaluation/reports/results.md`.
 - **After the retention platform (6 Dec 2026, Docker Compose on Apple Silicon):** k6 p95 5.20 ms with 0 % failed
   (8,264 requests); inference p95 0.56 ms with the demo store's own model; the API container used about 137 MiB.
   After "show nothing", the behaviour situations and the pooled bandit estimates: k6 p95 5.01 ms with 0 % failed
-  (8,255 requests), API about 133 MiB; a Thompson-sampling decision takes 52 µs (51.7 µs before).
+  (8,255 requests), API about 133 MiB; a Thompson-sampling decision takes 52 µs (51.7 µs before). With learning from
+  the rules: k6 p95 5.62 ms with 0 % failed (8,255 requests), API about 136 MiB; a learning decision takes 590 ns.
 
 **Which action works (6 Dec 2026, simulated shoppers; details in `ml/evaluation/reports/results.md` §9):**
 
@@ -1011,15 +1032,22 @@ More details are in `ml/evaluation/reports/results.md`.
 | Random test | +2.06 (95 % CI 1.76 to 2.36) | 1.83 → 1.91 |
 | Thompson sampling, started from the random test | +2.68 (2.33 to 3.02) | 2.10 → 2.56 |
 | Thompson sampling from zero | +2.43 (2.11 to 2.76) | 1.94 → 2.28 |
+| Learning from the rules, started from a random test | +3.23 (2.86 to 3.60) | 2.81 → 3.02 |
+| Learning from the rules, from zero | +3.38 (3.00 to 3.75) | 2.84 → 3.06 |
 | Fixed rules | **+3.35** (2.97 to 3.73) | 2.88 → 3.11 |
 
 - The simulator knows each shopper's planned outcome, so these are exact counts of purchases added minus purchases
-  lost. Because every run met the same shoppers, a difference of half a purchase per 100 sessions is clear: the warm
-  bandit beats the random test by 0.53 (p < 0.001), and the rules beat the warm bandit by 0.70 (p < 0.001).
-- Both bandits learn during the run, but the rules still win: action effects are a few points on purchase rates of 20
-  to 40 %, and actions are offered to different shoppers, so purchases alone teach slowly. Knowing the stage and the
-  behaviour, the best action per situation would be worth 4.45 per 100 decisions (4.1 with the old stage and risk
-  band); the ideal choice for each persona 4.90.
+  lost. Because every run met the same shoppers, a difference of half a purchase per 100 sessions is clear: learning
+  from the rules beats Thompson sampling by 0.55 (warm) and 0.86 (cold) per 100 sessions (p < 0.001) and stays within
+  0.1 of the rules, which are ahead by 0.09 and 0.05: the cost of its 5 % tries. A repeated random test on the same
+  shoppers matched the first (+0.13, p = 0.36).
+- Learning from the rules never switched in 10,000 sessions: action effects are a few points on purchase rates of 20
+  to 40 %, so purchases alone teach slowly. Replayed offline, it needs a random test of about 50,000 decisions before it
+  clearly beats the rules (3.24 vs 3.02 per 100 decisions; 3.71 after 217,560), and a random test costs about 1.1
+  purchases per 100 decisions while it runs. The best action per situation would be worth about 4.5 per 100 decisions,
+  the ideal choice for each persona 4.9.
+- Thompson sampling, the learning mode of the second round, learned during its runs but lost to the rules by 0.70
+  (warm) and 0.91 (cold) per 100 sessions.
 - The first round (3,000 sessions, different shoppers per run) could not tell the policies apart: random 21.2 %,
   bandit 23.3 % and rules 23.0 % purchases after a shown decision.
 
@@ -1044,16 +1072,16 @@ More details are in `ml/evaluation/reports/results.md`.
 
 | Suite | How to run | What it covers |
 |---|---|---|
-| Go unit tests | `make test` (or `go test ./...` in `apps/api` with CGO) | validation, session state, tokens, rate limit, duplicate check, gzip, features, Go/Python parity, fallback, predictor, calibration, site models loaded from bytes, policy (every action's rule, exit intent, gates, rules / random / Thompson sampling and their propensities, "show nothing", estimates pooled across situations), the shopper's behaviour, site settings validation, delivery dates, coupons, help assistant, catalogue facts, webhook signatures, abandoned-cart payload, metrics, production config |
-| Integration tests | `cd tests/integration && go test -count=1 -v ./...` with the stack running | storage in Valkey and PostgreSQL, duplicates, gzip, invalid requests (400/401/403/413), rate limit (429), purchase → 409, predictions, no intervention for a closing page, intervention outcomes, admin auth on every admin route, site key and origin checks, exit intent and the decision log, a random test that shows nothing, orders with server prices, stock and coupons, saved carts, the assistant, a partner site with a product feed and a signed webhook received by the test, and a site model uploaded, assigned and used for new sessions |
+| Go unit tests | `make test` (or `go test ./...` in `apps/api` with CGO) | validation, session state, tokens, rate limit, duplicate check, gzip, features, Go/Python parity, fallback, predictor, calibration, site models loaded from bytes, policy (every action's rule, exit intent, gates, rules / random / rules-first learning and their propensities, "show nothing", the evidence needed to switch, weighted comparisons), the shopper's behaviour, site settings validation, delivery dates, coupons, help assistant, catalogue facts, webhook signatures, abandoned-cart payload, metrics, production config |
+| Integration tests | `cd tests/integration && go test -count=1 -v ./...` with the stack running | storage in Valkey and PostgreSQL, duplicates, gzip, invalid requests (400/401/403/413), rate limit (429), purchase → 409, predictions, no intervention for a closing page, intervention outcomes, admin auth on every admin route, site key and origin checks, exit intent and the decision log, a random test that shows nothing, the learning mode starting from the rules with exact propensities, orders with server prices, stock and coupons, saved carts, the assistant, a partner site with a product feed and a signed webhook received by the test, and a site model uploaded, assigned and used for new sessions |
 | Failure tests | same with `MIRA_FAILURE_TESTS=1` | Valkey stopped → API still answers and data is stored; NATS stopped → events arrive after restart |
 | End-to-end | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | shopping and checkout, a new visit recorded right away, offline → events delivered later, intervention click and dismiss, exit intent → coupon → discounted order, saved cart opened on another device, MIRA opening the store's help chat, free-shipping add-on from the popup, `mira.js` on another site's page, admin login and pages |
-| Python | `cd ml && python -m unittest discover -s tests -t .` | the shared event converter, REES46 rows, GA4 and Segment importers, the off-policy estimators on logs with a known answer, the exact policy effect, paired comparisons and the value per decision, and the simulator (the same shoppers for every seed, real pauses) |
+| Python | `cd ml && python -m unittest discover -s tests -t .` | the shared event converter, REES46 rows, GA4 and Segment importers, the off-policy estimators on logs with a known answer, the exact policy effect, paired comparisons, the value per decision and how often a policy follows the rules, the replay of rules-first learning (the same switching rule as the API), and the simulator (the same shoppers for every seed, real pauses) |
 | Load | `make load` (or `k6 run tests/load/events_load.js`) | throughput, p95 latency and error rate |
 | Benchmarks | `make bench` | feature extraction, policy decision, prediction |
 
-**Latest run (6 Dec 2026, Docker Compose):** Go unit tests in all 14 packages that have tests, integration 19/19 plus both failure
-tests, Playwright 11/11, Python 14/14, k6 thresholds met.
+**Latest run (6 Dec 2026, Docker Compose):** Go unit tests in all 14 packages that have tests, integration 20/20 plus both failure
+tests, Playwright 11/11, Python 21/21, k6 thresholds met.
 
 **Test mode:** some tests need an intervention quickly. Start the API with `RISK_LOW_THRESHOLD=0.05`,
 `MIN_EVENTS_FOR_INTERVENTION=3`, `HOLDOUT_PERCENT=0` and keep `RATE_LIMIT_EVENTS_PER_MINUTE=120` for the flood test; for
@@ -1099,11 +1127,12 @@ end-to-end admin test; otherwise the admin test's login can get `429`.
   buyers from abandoners.
 - The REES46 model transfers poorly to the simulated store as it is (the stores behave differently, see §16); its value
   is as a starting point that a store's own data then fine-tunes.
-- The treated-vs-holdout comparison, the uplift per action and the bandit's learning only measure the effects that the
+- The treated-vs-holdout comparison, the uplift per action and the learning mode only measure the effects that the
   simulator was programmed to have. They show that the measurement and the learning work; they are not causal proof for
   real shoppers.
-- The bandit learns per situation (stage and risk band), not per shopper, and only from purchases in the same session;
-  a saved cart that leads to a purchase days later is not counted.
+- The learning mode compares actions per situation (stage and behaviour), not per shopper, and only from purchases in
+  the same session; a saved cart that leads to a purchase days later is not counted. Purchases are a noisy signal, so
+  it needs far more than 10,000 sessions to prove that another action beats the rules (`results.md` §9).
 - Coupons, saved carts, delivery dates and the help chat need the store's own backend. For the demo store this is the
   same API; another store gets the decision (popup, browser event or webhook) and must implement the action itself.
 - Product-based actions for another store need its product feed; stock and prices are only as fresh as the last upload.
@@ -1114,10 +1143,13 @@ end-to-end admin test; otherwise the admin test's login can get `429`.
 
 ## 20. Future work
 
-Done in December: per-action uplift against the holdout, a learning (bandit) policy, real-data pretraining and per-store
-fine-tuning. Still open:
+Done in December: per-action uplift against the holdout, a learning policy that starts from the rules, real-data
+pretraining and per-store fine-tuning. Still open:
 - Individual uplift models (T- or X-learners on the features at decision time) and contextual bandits on more than the
-  stage and risk band
+  stage and behaviour
+- Cheaper evidence for the learning mode: explore only the actions that could still beat the rules, and share what is
+  learned across situations; with purchases alone it needs a random test of about 100,000 decisions to clearly beat
+  the rules
 - Rewards that include later purchases from saved carts and recovery emails
 - Automatic retraining and promotion of a challenger when it wins, and federated training across stores without
   sharing raw data

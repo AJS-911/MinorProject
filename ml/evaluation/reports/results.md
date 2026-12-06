@@ -8,7 +8,9 @@ The raw numbers are in the JSON files next to this file:
 - `metrics.json`: training and model comparison
 - `study.json`: calibration, thresholds and personas
 - `simulated_sessions.json`, `holdout_experiment.json` and `fallback_experiment.json`: simulator runs
-- `policy_experiment.json`: random, bandit, rules and focused runs, uplift and off-policy estimates
+- `policy_experiment.json`: the seven policy runs of section 9 (two random tests, Thompson sampling warm and cold,
+  fixed rules, rules-first learning warm and cold), uplift and off-policy estimates
+- `policy_replay.json`: rules-first learning replayed after random tests of several sizes
 - `finetune_demo.json` and `real_vs_simulated.json`: real data and the demo store's own model
 
 ## 1. Dataset
@@ -189,19 +191,100 @@ API.
   - Go benchmarks (native, Apple M5): feature extraction 297 ns, rules decision 380 ns, Thompson-sampling decision
     51.7 µs, ONNX prediction 5.7 µs. These are a different machine from the Windows numbers above. After "show
     nothing", the behaviour situations and the pooled estimates (later the same day): 293 ns, 377 ns, 52.0 µs and
-    5.7 µs; k6 p95 5.01 ms with 0 % failed (8,255 requests).
+    5.7 µs; k6 p95 5.01 ms with 0 % failed (8,255 requests). With the rules-first learning mode (evening): 294 ns,
+    378 ns, a learning decision 590 ns (it no longer samples) and 5.7 µs; k6 p95 5.62 ms with 0 % failed (8,255
+    requests), API about 136 MiB.
 
 ## 9. Which action works: policy experiments (6 Dec 2026)
 
 All numbers come from simulated shoppers. Each persona reacts differently to each action (`ml/simulator/personas.py`);
 those reactions are made up, so this section shows that logging, learning and measurement work, not real effects.
 
-**Second round: four policies on the same 10,000 shoppers.** After the first round (summarised at the end of this
-section), five changes were made: a random test and the bandit can choose to **show nothing**; the situation is now the
-stage and the shopper's **behaviour** (comparing, hesitating, direct) instead of the stage and risk band; the bandit
-starts every situation from the action's **rate across all situations**; one bandit run **started from the random
-run's data**; and the runs are **longer and paired** (10,000 sessions, and the same seed gives every run the same
-shoppers: persona, plan and reactions).
+**Third round: learning that starts from the rules.** The second round (below) showed that the fixed rules beat
+Thompson sampling. The learning mode now starts from the rules instead:
+
+- In each situation (stage and behaviour), for the action the rules pick (r), it compares every other eligible action
+  a with r, using only decisions where both were eligible and that were made by a random test or the learning mode.
+  Each decision counts 1/propensity within its group (the selection mode, and whether the action was the mode's main
+  choice or a try), and the groups are pooled by the number of decisions they are worth, (Σw)²/Σw², so a few rare tries
+  do not drown out a whole random test or hundreds of main choices. Both sides start at their combined purchase rate,
+  worth 10 decisions each.
+- It shows a instead of r only when P(a sells more than r) ≥ 1 − 0.05 / (number of alternatives): 95 % with one
+  alternative, 99 % with five. In 5 % of decisions it tries an eligible action at random, so every logged propensity
+  is exact (0.95 + 0.05/k for its choice, 0.05/k for the others).
+- **Setup:** as in the second round (seed 2027, 10,000 sessions per run, base Random Forest model, `HOLDOUT_PERCENT=10`,
+  `LEARNING_DELAY_SECONDS=75`, simple pauses). Runs in this order: a new random test ("random, repeated"), rules-first
+  learning started from that test's data ("warm"), and rules-first learning from zero ("cold").
+
+| Policy (10,000 sessions, the same shoppers) | Purchases added per 100 treated sessions (95 % CI) | Added / lost | Value per 100 decisions: first → last third | Rules' choice shown | Showed nothing | Treated vs holdout sessions |
+|---|---|---|---|---|---|---|
+| Fixed rules (second round) | **+3.35** (2.97 to 3.73) | 3.42 / 0.07 | **3.02**: 2.88 → 3.11 | 100 % | never | +5.2 points, p = 0.002 |
+| Rules-first learning, warm | +3.23 (2.86 to 3.60) | 3.28 / 0.06 | 2.96: 2.81 → 3.02 | 96 % | 1 % | +6.2 points, p < 0.001 |
+| Rules-first learning, cold | **+3.38** (3.00 to 3.75) | 3.43 / 0.06 | 2.98: 2.84 → 3.06 | 96 % | 1 % | +4.0 points, p = 0.01 |
+| Thompson sampling, warm (second round) | +2.68 (2.33 to 3.02) | 2.74 / 0.07 | 2.33: 2.10 → 2.56 | 14 % | 6 % | +2.3 points, p = 0.16 |
+| Thompson sampling, cold (second round) | +2.43 (2.11 to 2.76) | 2.49 / 0.06 | 2.12: 1.94 → 2.28 | 11 % | 18 % | +3.1 points, p = 0.04 |
+| Random test, repeated | +2.27 (1.95 to 2.58) | 2.32 / 0.06 | 1.93: 1.83 → 1.95 | 20 % | 19 % | +4.0 points, p = 0.01 |
+| Random test (second round) | +2.06 (1.76 to 2.36) | 2.09 / 0.03 | 1.89: 1.83 → 1.91 | 18 % | 20 % | +2.7 points, p = 0.10 |
+
+| Same shoppers, first minus second (per 100 sessions) | Difference (95 % bootstrap CI) | p |
+|---|---|---|
+| Fixed rules − rules-first learning, warm | +0.09 (0.02 to 0.16) | 0.02 |
+| Fixed rules − rules-first learning, cold | +0.05 (−0.00 to 0.11) | 0.10 |
+| Rules-first learning, warm − Thompson sampling, warm | +0.55 (0.22 to 0.89) | < 0.001 |
+| Rules-first learning, cold − Thompson sampling, cold | +0.86 (0.54 to 1.19) | < 0.001 |
+| Rules-first learning, warm − cold | −0.02 (−0.12 to 0.06) | 0.62 |
+| Random test, repeated − random test | +0.13 (−0.17 to 0.42) | 0.36 |
+
+- **It is safe.** Both runs showed the rules' choice in 96 % of decisions and never switched; every departure was one of
+  its tries (about 4 % of decisions). The tries cost 0.05 to 0.09 purchases per 100 sessions against the rules (the
+  response table puts them at 0.05 per 100 decisions). The rules-first runs and the rules are within 0.1 of each other,
+  with the rules ahead.
+- **It is clearly better than Thompson sampling:** +0.55 (warm) and +0.86 (cold) purchases per 100 sessions on the same
+  shoppers. Starting from the random test made no difference this time (−0.02, p = 0.62): the test's 10,000 sessions
+  made no comparison clear enough to switch.
+- **The paired design reproduces:** a second random test on the same shoppers differs from the first by +0.13 per 100
+  sessions (p = 0.36).
+- **Three problems were found while testing the new mode, fixed, and checked in the replay below before the final
+  runs.** (1) Centring the prior on the rules' own rate made a rules' side with 2 decisions look certain, so a handful
+  of decisions of another action could cause a switch; both sides now start at their combined rate. (2) A variance that
+  came out just below zero by rounding would have made the chance NaN and broken the admin page's JSON; it now counts as
+  an even chance. (3) Weighting the learning mode's rare tries (p ≈ 0.006) together with its main choices (p ≈ 0.96) let
+  10 lucky tries hold a switch for 222 decisions in a first cold run (browsing and comparing: recommendations instead of
+  compare help; in purchases those sessions came out level, 22.4 % vs 22.3 %). Tries and main choices are now weighted
+  separately and pooled by size, and that cold run was repeated. A first attempt at the runs also used the demo store's
+  own model instead of the base model of the second round; it was stopped and started again.
+
+**How much evidence would it need?** `evaluation.policy_replay` replays the rules run's 10,878 decisions in time order
+with the API's switching rule (the Python and Go code give the same chance to nine digits), draws each purchase from
+the shopper's planned outcome plus the true effect of the chosen action, and lets outcomes count after a delay like the
+API's. Before the replay the learner gets no data, the logged random run, or a simulated random test over the same
+decisions. Six seeds each:
+
+| Random test before learning | Value per 100 decisions afterwards (rules 3.02) | Decisions where it preferred another action | What the test cost against the rules |
+|---|---|---|---|
+| none | 2.96 | 0 % | — |
+| the logged random run (10,864 decisions) | 2.96 | 0.4 % | about 120 purchases |
+| 21,756 decisions | 3.00 | 0.9 % | about 240 |
+| 54,390 decisions | 3.24 (± 0.09) | 6.3 % | about 610 |
+| 108,780 decisions | 3.42 (± 0.16) | 8.9 % | about 1,220 |
+| 217,560 decisions | 3.71 (± 0.06) | 13.8 % | about 2,440 |
+
+- Without a random test the learner stays at the rules' level minus the 5 % it spends trying other actions
+  (2.96 vs 3.02). A random choice is worth 1.90 per 100 decisions, so a random test costs about 1.1 purchases per 100
+  decisions while it runs.
+- It needs a random test of about 50,000 decisions before it clearly beats the rules, and the gain (0.2 to 0.7 per 100
+  decisions) pays the test back only after roughly 300,000 later decisions. With purchases as the only signal, learning
+  is worth it for a large store; for a small one the hand-written rules are close to what its data can show.
+- The best action per situation would be worth about 4.5 per 100 decisions, so most of the room is still unused even
+  after 200,000 random decisions. A less noisy signal than the purchase itself, or sharing what is learned across
+  situations, would be needed to get there faster.
+
+**Second round: four policies on the same 10,000 shoppers.** Here "bandit" means Thompson sampling, the learning mode at
+the time. After the first round (summarised at the end of this section), five changes were made: a random test and the
+bandit can choose to **show nothing**; the situation is now the stage and the shopper's **behaviour** (comparing,
+hesitating, direct) instead of the stage and risk band; the bandit starts every situation from the action's **rate
+across all situations**; one bandit run **started from the random run's data**; and the runs are **longer and paired**
+(10,000 sessions, and the same seed gives every run the same shoppers: persona, plan and reactions).
 
 - **Setup:** the API ran with `HOLDOUT_PERCENT=10`, `SESSION_END_GRACE_MINUTES=0`, `LEARNING_DELAY_SECONDS=75`, the
   base Random Forest model and the normal risk bands, as in the first round. Runs in this order, seed 2027:
@@ -402,9 +485,18 @@ python -m evaluation.policy_experiment --selection random --seed 2027 --sessions
 python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --keep-learning --log-file data/policy_v2_bandit_warm.csv
 python -m evaluation.policy_experiment --selection rules  --seed 2027 --sessions 10000 --delay 0.05 --log-file data/policy_v2_rules.csv
 python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --log-file data/policy_v2_bandit_cold.csv
-python -m evaluation.policy_report --run random=data/policy_v2_random.csv --run bandit_warm=data/policy_v2_bandit_warm.csv \
-  --run rules=data/policy_v2_rules.csv --run bandit_cold=data/policy_v2_bandit_cold.csv
+python -m evaluation.policy_experiment --selection random --seed 2027 --sessions 10000 --delay 0.05 --log-file data/policy_v3_random.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --keep-learning --log-file data/policy_v3_rules_first_warm.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --log-file data/policy_v3_rules_first_cold.csv
+python -m evaluation.policy_report --run random=data/policy_v2_random.csv --run thompson_warm=data/policy_v2_bandit_warm.csv \
+  --run rules=data/policy_v2_rules.csv --run thompson_cold=data/policy_v2_bandit_cold.csv \
+  --run random_repeat=data/policy_v3_random.csv --run rules_first_warm=data/policy_v3_rules_first_warm.csv \
+  --run rules_first_cold=data/policy_v3_rules_first_cold.csv
+python -m evaluation.policy_replay --contexts data/policy_v2_rules.csv --random-run data/policy_v2_random.csv --passes 2,5,10,20 --seeds 6
 ```
+
+The `policy_v2` bandit runs used Thompson sampling, the learning mode until commit `07797f3`; with the current code
+`--selection bandit` is the rules-first learning mode of the third round.
 
 Each run leaves the demo site in its own mode, with its webhook events switched off so that thousands of simulated
 abandoned carts do not reach the store's receiver: switch it back to fixed rules, all actions on, the ₹5,000 coupon

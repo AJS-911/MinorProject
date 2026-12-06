@@ -60,6 +60,10 @@
         "harmful_to_show_share": 0.019,
         "nothing_chosen_share": 0.196
       },
+      "choices": {
+        "follows_rules_share": 0.183,
+        "preferred_other_share": 0.0
+      },
       "learning_by_third": [
         1.83,
         1.92,
@@ -138,7 +142,7 @@
         }
       }
     },
-    "bandit_warm": {
+    "thompson_warm": {
       "online": {
         "finished_sessions": 10000,
         "sessions_with_decision": 7829,
@@ -197,6 +201,10 @@
         "share_of_situation_best": 0.521,
         "harmful_to_show_share": 0.019,
         "nothing_chosen_share": 0.058
+      },
+      "choices": {
+        "follows_rules_share": 0.144,
+        "preferred_other_share": 0.39
       },
       "learning_by_third": [
         2.1,
@@ -336,6 +344,10 @@
         "harmful_to_show_share": 0.02,
         "nothing_chosen_share": 0.0
       },
+      "choices": {
+        "follows_rules_share": 1.0,
+        "preferred_other_share": 0.0
+      },
       "learning_by_third": [
         2.88,
         3.07,
@@ -407,7 +419,7 @@
         }
       }
     },
-    "bandit_cold": {
+    "thompson_cold": {
       "online": {
         "finished_sessions": 10000,
         "sessions_with_decision": 7829,
@@ -466,6 +478,10 @@
         "share_of_situation_best": 0.475,
         "harmful_to_show_share": 0.02,
         "nothing_chosen_share": 0.179
+      },
+      "choices": {
+        "follows_rules_share": 0.112,
+        "preferred_other_share": 0.213
       },
       "learning_by_third": [
         1.94,
@@ -544,10 +560,436 @@
           }
         }
       }
+    },
+    "random_repeat": {
+      "online": {
+        "finished_sessions": 10000,
+        "sessions_with_decision": 7829,
+        "conversion_all_sessions": 0.3603,
+        "holdout": {
+          "sessions": 760,
+          "converted": 146,
+          "conversion_rate": 0.1921,
+          "ci95": [
+            0.1657,
+            0.2216
+          ]
+        },
+        "treated": {
+          "sessions": 7069,
+          "converted": 1644,
+          "conversion_rate": 0.2326,
+          "ci95": [
+            0.2229,
+            0.2426
+          ]
+        },
+        "treated_vs_holdout": {
+          "difference": 0.0405,
+          "difference_ci95": [
+            0.0108,
+            0.0701
+          ],
+          "z_score": 2.524,
+          "z_test_p_value": 0.0116,
+          "fisher_p_value": 0.0109
+        }
+      },
+      "simulation_effect": {
+        "treated_sessions": 9049,
+        "added_per_100": 2.32,
+        "lost_per_100": 0.06,
+        "net_per_100": 2.27,
+        "net_ci95": [
+          1.95,
+          2.58
+        ],
+        "net_by_persona": {
+          "cart_abandoner": 2.57,
+          "checkout_hesitator": 5.29,
+          "comparer": 3.33,
+          "focused_buyer": 0.22,
+          "window_shopper": 1.28
+        }
+      },
+      "oracle": {
+        "delivered_decisions": 10867,
+        "chosen_per_100": 1.93,
+        "best_per_situation_per_100": 4.46,
+        "ideal_per_100": 4.91,
+        "share_of_situation_best": 0.433,
+        "harmful_to_show_share": 0.02,
+        "nothing_chosen_share": 0.186
+      },
+      "choices": {
+        "follows_rules_share": 0.195,
+        "preferred_other_share": 0.0
+      },
+      "learning_by_third": [
+        1.83,
+        2.01,
+        1.95
+      ],
+      "choices_last_third": {
+        "browse/comparing": {
+          "decisions": 963,
+          "best_action": "CHEAPER_ALTERNATIVE",
+          "chosen": {
+            "SOCIAL_PROOF": 0.226,
+            "NONE": 0.216,
+            "RECOMMENDATION": 0.21
+          }
+        },
+        "browse/direct": {
+          "decisions": 1092,
+          "best_action": "ASSISTANCE",
+          "chosen": {
+            "NONE": 0.212,
+            "SOCIAL_PROOF": 0.209,
+            "RECOMMENDATION": 0.204
+          }
+        },
+        "browse/hesitating": {
+          "decisions": 231,
+          "best_action": "CHEAPER_ALTERNATIVE",
+          "chosen": {
+            "NONE": 0.247,
+            "SOCIAL_PROOF": 0.212,
+            "CHEAPER_ALTERNATIVE": 0.186
+          }
+        },
+        "cart/comparing": {
+          "decisions": 205,
+          "best_action": "CHEAPER_ALTERNATIVE",
+          "chosen": {
+            "SHIPPING_INFO": 0.127,
+            "RECOMMENDATION": 0.127,
+            "DELIVERY_ESTIMATE": 0.122
+          }
+        },
+        "cart/direct": {
+          "decisions": 152,
+          "best_action": "DELIVERY_ESTIMATE",
+          "chosen": {
+            "SHIPPING_INFO": 0.178,
+            "NONE": 0.151,
+            "REMINDER": 0.132
+          }
+        },
+        "cart/hesitating": {
+          "decisions": 464,
+          "best_action": "COUPON",
+          "chosen": {
+            "DELIVERY_ESTIMATE": 0.14,
+            "REMINDER": 0.134,
+            "SOCIAL_PROOF": 0.125
+          }
+        },
+        "checkout/direct": {
+          "decisions": 1,
+          "best_action": "TRUST",
+          "chosen": {
+            "SOCIAL_PROOF": 1.0
+          }
+        },
+        "checkout/hesitating": {
+          "decisions": 514,
+          "best_action": "TRUST",
+          "chosen": {
+            "NONE": 0.128,
+            "DELIVERY_ESTIMATE": 0.128,
+            "REMINDER": 0.126
+          }
+        }
+      }
+    },
+    "rules_first_warm": {
+      "online": {
+        "finished_sessions": 10000,
+        "sessions_with_decision": 7829,
+        "conversion_all_sessions": 0.3689,
+        "holdout": {
+          "sessions": 761,
+          "converted": 140,
+          "conversion_rate": 0.184,
+          "ci95": [
+            0.1581,
+            0.2131
+          ]
+        },
+        "treated": {
+          "sessions": 7068,
+          "converted": 1736,
+          "conversion_rate": 0.2456,
+          "ci95": [
+            0.2357,
+            0.2558
+          ]
+        },
+        "treated_vs_holdout": {
+          "difference": 0.0616,
+          "difference_ci95": [
+            0.0323,
+            0.0909
+          ],
+          "z_score": 3.785,
+          "z_test_p_value": 0.000153,
+          "fisher_p_value": 0.000119
+        }
+      },
+      "simulation_effect": {
+        "treated_sessions": 9011,
+        "added_per_100": 3.28,
+        "lost_per_100": 0.06,
+        "net_per_100": 3.23,
+        "net_ci95": [
+          2.86,
+          3.6
+        ],
+        "net_by_persona": {
+          "cart_abandoner": 4.44,
+          "checkout_hesitator": 8.56,
+          "comparer": 4.64,
+          "focused_buyer": 0.17,
+          "window_shopper": 1.1
+        }
+      },
+      "oracle": {
+        "delivered_decisions": 10818,
+        "chosen_per_100": 2.96,
+        "best_per_situation_per_100": 4.47,
+        "ideal_per_100": 4.92,
+        "share_of_situation_best": 0.661,
+        "harmful_to_show_share": 0.019,
+        "nothing_chosen_share": 0.009
+      },
+      "choices": {
+        "follows_rules_share": 0.961,
+        "preferred_other_share": 0.0
+      },
+      "learning_by_third": [
+        2.81,
+        3.04,
+        3.02
+      ],
+      "choices_last_third": {
+        "browse/comparing": {
+          "decisions": 960,
+          "best_action": "CHEAPER_ALTERNATIVE",
+          "chosen": {
+            "ASSISTANCE": 0.582,
+            "SOCIAL_PROOF": 0.215,
+            "CHEAPER_ALTERNATIVE": 0.165
+          }
+        },
+        "browse/direct": {
+          "decisions": 1094,
+          "best_action": "ASSISTANCE",
+          "chosen": {
+            "ASSISTANCE": 0.86,
+            "SOCIAL_PROOF": 0.111,
+            "CHEAPER_ALTERNATIVE": 0.011
+          }
+        },
+        "browse/hesitating": {
+          "decisions": 225,
+          "best_action": "CHEAPER_ALTERNATIVE",
+          "chosen": {
+            "ASSISTANCE": 0.467,
+            "CHEAPER_ALTERNATIVE": 0.427,
+            "SOCIAL_PROOF": 0.08
+          }
+        },
+        "cart/comparing": {
+          "decisions": 204,
+          "best_action": "CHEAPER_ALTERNATIVE",
+          "chosen": {
+            "COUPON": 0.417,
+            "SHIPPING_INFO": 0.265,
+            "TRUST": 0.147
+          }
+        },
+        "cart/direct": {
+          "decisions": 151,
+          "best_action": "DELIVERY_ESTIMATE",
+          "chosen": {
+            "SHIPPING_INFO": 0.424,
+            "COUPON": 0.225,
+            "SAVE_CART": 0.146
+          }
+        },
+        "cart/hesitating": {
+          "decisions": 467,
+          "best_action": "COUPON",
+          "chosen": {
+            "TRUST": 0.55,
+            "SHIPPING_INFO": 0.197,
+            "FREE_SHIPPING_PROGRESS": 0.062
+          }
+        },
+        "checkout/direct": {
+          "decisions": 1,
+          "best_action": "TRUST",
+          "chosen": {
+            "TRUST": 1.0
+          }
+        },
+        "checkout/hesitating": {
+          "decisions": 504,
+          "best_action": "TRUST",
+          "chosen": {
+            "SHIPPING_INFO": 0.244,
+            "HELP_CHAT": 0.21,
+            "ASSISTANCE": 0.175
+          }
+        }
+      }
+    },
+    "rules_first_cold": {
+      "online": {
+        "finished_sessions": 10000,
+        "sessions_with_decision": 7829,
+        "conversion_all_sessions": 0.3703,
+        "holdout": {
+          "sessions": 742,
+          "converted": 152,
+          "conversion_rate": 0.2049,
+          "ci95": [
+            0.1774,
+            0.2354
+          ]
+        },
+        "treated": {
+          "sessions": 7087,
+          "converted": 1738,
+          "conversion_rate": 0.2452,
+          "ci95": [
+            0.2354,
+            0.2554
+          ]
+        },
+        "treated_vs_holdout": {
+          "difference": 0.0404,
+          "difference_ci95": [
+            0.0097,
+            0.0711
+          ],
+          "z_score": 2.446,
+          "z_test_p_value": 0.0145,
+          "fisher_p_value": 0.0148
+        }
+      },
+      "simulation_effect": {
+        "treated_sessions": 9034,
+        "added_per_100": 3.43,
+        "lost_per_100": 0.06,
+        "net_per_100": 3.38,
+        "net_ci95": [
+          3.0,
+          3.75
+        ],
+        "net_by_persona": {
+          "cart_abandoner": 4.54,
+          "checkout_hesitator": 9.28,
+          "comparer": 4.88,
+          "focused_buyer": 0.22,
+          "window_shopper": 0.99
+        }
+      },
+      "oracle": {
+        "delivered_decisions": 10866,
+        "chosen_per_100": 2.98,
+        "best_per_situation_per_100": 4.5,
+        "ideal_per_100": 4.94,
+        "share_of_situation_best": 0.663,
+        "harmful_to_show_share": 0.02,
+        "nothing_chosen_share": 0.009
+      },
+      "choices": {
+        "follows_rules_share": 0.962,
+        "preferred_other_share": 0.0
+      },
+      "learning_by_third": [
+        2.84,
+        3.05,
+        3.06
+      ],
+      "choices_last_third": {
+        "browse/comparing": {
+          "decisions": 959,
+          "best_action": "CHEAPER_ALTERNATIVE",
+          "chosen": {
+            "ASSISTANCE": 0.585,
+            "SOCIAL_PROOF": 0.214,
+            "CHEAPER_ALTERNATIVE": 0.172
+          }
+        },
+        "browse/direct": {
+          "decisions": 1103,
+          "best_action": "ASSISTANCE",
+          "chosen": {
+            "ASSISTANCE": 0.85,
+            "SOCIAL_PROOF": 0.12,
+            "RECOMMENDATION": 0.013
+          }
+        },
+        "browse/hesitating": {
+          "decisions": 229,
+          "best_action": "CHEAPER_ALTERNATIVE",
+          "chosen": {
+            "ASSISTANCE": 0.472,
+            "CHEAPER_ALTERNATIVE": 0.424,
+            "SOCIAL_PROOF": 0.079
+          }
+        },
+        "cart/comparing": {
+          "decisions": 210,
+          "best_action": "CHEAPER_ALTERNATIVE",
+          "chosen": {
+            "COUPON": 0.433,
+            "SHIPPING_INFO": 0.252,
+            "SAVE_CART": 0.119
+          }
+        },
+        "cart/direct": {
+          "decisions": 152,
+          "best_action": "DELIVERY_ESTIMATE",
+          "chosen": {
+            "SHIPPING_INFO": 0.447,
+            "COUPON": 0.211,
+            "SAVE_CART": 0.138
+          }
+        },
+        "cart/hesitating": {
+          "decisions": 462,
+          "best_action": "COUPON",
+          "chosen": {
+            "TRUST": 0.578,
+            "SHIPPING_INFO": 0.19,
+            "COUPON": 0.056
+          }
+        },
+        "checkout/direct": {
+          "decisions": 1,
+          "best_action": "TRUST",
+          "chosen": {
+            "TRUST": 1.0
+          }
+        },
+        "checkout/hesitating": {
+          "decisions": 506,
+          "best_action": "TRUST",
+          "chosen": {
+            "SHIPPING_INFO": 0.241,
+            "HELP_CHAT": 0.221,
+            "TRUST": 0.18
+          }
+        }
+      }
     }
   },
   "paired": {
-    "random vs bandit_warm": {
+    "random vs thompson_warm": {
       "sessions": 8130,
       "same_shoppers": 1.0,
       "net_difference_per_100": -0.53,
@@ -567,7 +1009,7 @@
       ],
       "p_value": 1.16e-12
     },
-    "random vs bandit_cold": {
+    "random vs thompson_cold": {
       "sessions": 8087,
       "same_shoppers": 1.0,
       "net_difference_per_100": -0.32,
@@ -577,35 +1019,185 @@
       ],
       "p_value": 0.0448
     },
-    "bandit_warm vs rules": {
+    "random vs random_repeat": {
+      "sessions": 8184,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -0.13,
+      "ci95": [
+        -0.42,
+        0.17
+      ],
+      "p_value": 0.364
+    },
+    "random vs rules_first_warm": {
+      "sessions": 8148,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -1.18,
+      "ci95": [
+        -1.51,
+        -0.85
+      ],
+      "p_value": 9.96e-12
+    },
+    "random vs rules_first_cold": {
+      "sessions": 8172,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -1.26,
+      "ci95": [
+        -1.6,
+        -0.92
+      ],
+      "p_value": 3.14e-13
+    },
+    "thompson_warm vs rules": {
       "sessions": 8140,
       "same_shoppers": 1.0,
       "net_difference_per_100": -0.7,
       "ci95": [
-        -1.03,
-        -0.34
+        -1.04,
+        -0.37
       ],
       "p_value": 4.01e-05
     },
-    "bandit_warm vs bandit_cold": {
+    "thompson_warm vs thompson_cold": {
       "sessions": 8066,
       "same_shoppers": 1.0,
       "net_difference_per_100": 0.21,
       "ci95": [
         -0.1,
-        0.52
+        0.53
       ],
       "p_value": 0.194
     },
-    "rules vs bandit_cold": {
+    "thompson_warm vs random_repeat": {
+      "sessions": 8158,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": 0.34,
+      "ci95": [
+        0.05,
+        0.65
+      ],
+      "p_value": 0.0259
+    },
+    "thompson_warm vs rules_first_warm": {
+      "sessions": 8109,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -0.55,
+      "ci95": [
+        -0.89,
+        -0.22
+      ],
+      "p_value": 0.000931
+    },
+    "thompson_warm vs rules_first_cold": {
+      "sessions": 8122,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -0.75,
+      "ci95": [
+        -1.08,
+        -0.42
+      ],
+      "p_value": 6.34e-06
+    },
+    "rules vs thompson_cold": {
       "sessions": 8111,
       "same_shoppers": 1.0,
       "net_difference_per_100": 0.91,
       "ci95": [
         0.58,
-        1.23
+        1.25
       ],
       "p_value": 6.43e-08
+    },
+    "rules vs random_repeat": {
+      "sessions": 8192,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": 1.12,
+      "ci95": [
+        0.82,
+        1.45
+      ],
+      "p_value": 4.67e-12
+    },
+    "rules vs rules_first_warm": {
+      "sessions": 8151,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": 0.09,
+      "ci95": [
+        0.02,
+        0.16
+      ],
+      "p_value": 0.0196
+    },
+    "rules vs rules_first_cold": {
+      "sessions": 8168,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": 0.05,
+      "ci95": [
+        -0.0,
+        0.11
+      ],
+      "p_value": 0.102
+    },
+    "thompson_cold vs random_repeat": {
+      "sessions": 8087,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": 0.11,
+      "ci95": [
+        -0.2,
+        0.43
+      ],
+      "p_value": 0.481
+    },
+    "thompson_cold vs rules_first_warm": {
+      "sessions": 8068,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -0.72,
+      "ci95": [
+        -1.07,
+        -0.4
+      ],
+      "p_value": 1.2e-05
+    },
+    "thompson_cold vs rules_first_cold": {
+      "sessions": 8093,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -0.86,
+      "ci95": [
+        -1.19,
+        -0.54
+      ],
+      "p_value": 2.36e-07
+    },
+    "random_repeat vs rules_first_warm": {
+      "sessions": 8164,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -0.96,
+      "ci95": [
+        -1.29,
+        -0.65
+      ],
+      "p_value": 2.03e-09
+    },
+    "random_repeat vs rules_first_cold": {
+      "sessions": 8174,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -1.11,
+      "ci95": [
+        -1.43,
+        -0.78
+      ],
+      "p_value": 6.92e-12
+    },
+    "rules_first_warm vs rules_first_cold": {
+      "sessions": 8153,
+      "same_shoppers": 1.0,
+      "net_difference_per_100": -0.02,
+      "ci95": [
+        -0.12,
+        0.06
+      ],
+      "p_value": 0.617
     }
   },
   "best_action_by_situation": {
