@@ -1,12 +1,15 @@
-# Evaluation results (3 Dec 2026)
+# Evaluation results (3 Dec 2026, extended 6 Dec 2026)
 
-All numbers here come from simulated shoppers (the traffic simulator with five personas). They show that the
-pipeline and the measurements work. They are not results from real customers.
+Sections 1–9 use simulated shoppers (the traffic simulator with five personas). They show that the pipeline and the
+measurements work; they are not results from real customers. Section 10 adds real shopper data from the public
+REES46 dataset.
 
 The raw numbers are in the JSON files next to this file:
 - `metrics.json`: training and model comparison
 - `study.json`: calibration, thresholds and personas
 - `simulated_sessions.json`, `holdout_experiment.json` and `fallback_experiment.json`: simulator runs
+- `policy_experiment.json`: random, bandit, rules and focused runs, uplift and off-policy estimates
+- `finetune_demo.json` and `real_vs_simulated.json`: real data and the demo store's own model
 
 ## 1. Dataset
 
@@ -178,7 +181,146 @@ API.
 - **Persistence worker:** writes about 250 messages per second. A burst of about 975 events/s queued about 15,000
   messages in NATS, and they were written within about 70 s.
 
-## 9. How to reproduce
+- **After the retention platform (6 Dec 2026, Docker Compose on Apple Silicon, OrbStack):**
+  - k6: 8,264 requests (39.3 per second), 0 % failed; events request p50 2.30 ms, p95 5.20 ms, max 19.9 ms.
+  - API metrics: events API p50 2.1 / p95 5.0 / p99 7.8 ms; inference p50 0.09 / p95 0.56 / p99 1.25 ms (the demo
+    store's own XGBoost model); database write p95 5.6 ms; 0 fallback predictions, Valkey hit rate 100 %, NATS
+    backlog 0. The API container used about 137 MiB (two models and the catalogue cache in memory).
+  - Go benchmarks (native, Apple M5): feature extraction 297 ns, rules decision 380 ns, Thompson-sampling decision
+    51.7 µs, ONNX prediction 5.7 µs. These are a different machine from the Windows numbers above.
+
+## 9. Which action works: policy experiments (6 Dec 2026)
+
+All numbers come from simulated shoppers. Each persona reacts differently to each action (`ml/simulator/personas.py`);
+those reactions are made up, so this section shows that logging, learning and measurement work, not real effects.
+
+- **Setup:** the API ran with `HOLDOUT_PERCENT=20`, `SESSION_END_GRACE_MINUTES=0`, `LEARNING_DELAY_SECONDS=90` and the
+  normal risk bands. For each run, `evaluation.policy_experiment` switched the demo site to one selection mode, restarted
+  its learning window and raised the coupon budget, so coupons stayed available in every run. 3,000 sessions per run
+  (seeds 101, 202, 303), about 4 sessions per second.
+- **A first attempt was discarded:** the random run used up the normal ₹5,000 daily coupon budget, so the later runs
+  could not offer coupons at all and the runs were not comparable.
+
+**Sessions with a decision, treated vs holdout**
+
+| Selection | Purchases after a shown decision | Treated sessions | Holdout sessions | Difference (95 % CI) | p (z-test) |
+|---|---|---|---|---|---|
+| Random test | 21.2 % (2,854) | 22.8 % (1,868) | 22.2 % (491) | +0.6 points (−3.6 to 4.7) | 0.80 |
+| Thompson sampling | 23.3 % (2,940) | 24.6 % (1,914) | 18.4 % (473) | +6.2 points (2.2 to 10.2) | 0.005 |
+| Fixed rules | 23.0 % (2,892) | 24.3 % (1,879) | 19.7 % (481) | +4.5 points (0.5 to 8.6) | 0.04 |
+
+- Choosing at random among all eligible actions does not help on average: many actions barely move these personas.
+- The rule order (strongest action first) and the bandit both beat their holdout, and they are about equal per shown
+  decision (23.0 % and 23.3 %). The three holdout groups differ by up to 3.8 points from sampling noise alone, so the
+  differences between the three treated groups are not significant.
+
+**Uplift per situation (random run, actions shown at least 40 times)**
+
+| Situation | Action | Shown | Bought after | Holdout | Difference (95 % CI) |
+|---|---|---|---|---|---|
+| Browsing, medium risk | Cheaper alternative | 347 | 21.3 % | 16.4 % | +5.0 (−0.7 to 10.7) |
+| Browsing, medium risk | Popular product | 346 | 19.1 % | 16.4 % | +2.7 (−2.9 to 8.3) |
+| Browsing, medium risk | Compare help | 322 | 18.9 % | 16.4 % | +2.6 (−3.1 to 8.3) |
+| Browsing, medium risk | Recommendation | 301 | 14.9 % | 16.4 % | −1.4 (−6.9 to 4.1) |
+| Cart, medium risk | Payment and returns | 40 | 30.0 % | 11.4 % | +18.6 (2.8 to 34.4) |
+| Cart, medium risk | Cart reminder | 42 | 26.2 % | 11.4 % | +14.8 (−0.2 to 29.8) |
+
+- Most per-action differences are a few points with wide intervals. Telling apart two actions that differ by 3 points
+  at a 20 % purchase rate needs about 2,900 shown decisions per action (80 % power, α = 0.05); 3,000 sessions give
+  100–350 per action and situation.
+- That is also why the bandit, with all 14 actions on, did not settle on one action per situation within 3,000 sessions
+  (its share of the random run's best action fell from 30 % to 13 %; the random run's "best" is itself uncertain).
+
+**Replaying other policies on the random run's logs (2,854 shown decisions, propensity 1/k)**
+
+| Policy | IPS | Self-normalised IPS | Doubly robust | Measured online |
+|---|---|---|---|---|
+| Logged random policy | — | — | — | 21.2 % |
+| Fixed rules | 24.5 % | 23.7 % | 24.0 % | 23.0 % (rules run) |
+| Best action per situation, learned from the other half | 24.6 % | 24.2 % | 24.9 % | — |
+| Best action per situation, learned by the bandit run | 22.6 % | 22.8 % | 22.4 % | — |
+
+- The replay predicted the rules policy at 23.7–24.5 % per shown decision before it ran; the rules run then measured
+  23.0 %, within about one point. So the random logs and their propensities are enough to judge a new policy before
+  switching it on.
+- The direct method alone over-estimates the learned greedy policy (30.9 %), because it trusts the same noisy
+  averages that chose the action; the doubly robust estimate corrects this with the logged outcomes.
+
+**Focused bandit run (6,000 sessions, seed 404, only coupon, save cart and cart reminder switched on).** These three
+actions differ a lot for the simulated cart abandoners, so this run shows the bandit learning where the effect is large.
+
+| High-risk cart situation | First third | Second third | Last third | Bought after (all 685 shown) |
+|---|---|---|---|---|
+| Save cart | 43 % | 15 % | 14 % | 16.3 % (166) |
+| Coupon | 30 % | 46 % | 48 % | 26.8 % (284) |
+| Cart reminder | 26 % | 39 % | 38 % | 40.0 % (235) |
+
+- The bandit dropped "save cart", which led to the fewest purchases, within about 230 decisions.
+- When all three actions were offered (185 decisions), it settled on the cart reminder (57 % → 85 % → 97 % of those
+  choices). Coupons are only offered for carts of ₹1,499 or more, and a session's purchase counts for both of its
+  decisions, so the raw rates above mix different carts; they are not a clean coupon-vs-reminder comparison.
+- Sessions with a decision: 27.6 % bought when treated (1,881) vs 22.1 % in the holdout (512), +5.5 points
+  (1.4 to 9.6), p = 0.012.
+
+
+## 10. Real shopper data and a model per store (6 Dec 2026)
+
+**REES46 import (`realdata.rees46`).** The start of the public REES46 multi-category store file for October 2019 was
+streamed from data.rees46.com; no copy is kept. 2.4 million events gave 40,000 sessions: every session with a cart
+(18,407) and 10 % of the browsing sessions with at least three views (21,593). They became 679,206 feature rows.
+
+| | REES46 (real) | Demo store (simulated) |
+|---|---|---|
+| Sessions | 39,967 | 19,380 |
+| Abandonment | 69.2 % | 64.1 % |
+| Median session length | 197 s | 204 s |
+| 90th percentile length | 1,055 s | 427 s |
+| Products viewed per session | 6.4 | 4.5 |
+| Idle periods per session | 3.4 | 1.0 |
+| Searches per session | 0 (not recorded) | 0.9 |
+| Sessions that reach checkout | 0 (not recorded) | 48.2 % |
+
+The overall abandonment and the median session length are close, but real shoppers pause much more, browse longer and
+the REES46 data has no searches or checkout steps.
+
+**Base model (`training.pretrain`).** XGBoost with early stopping stopped at 137 trees. Test split (5,996 sessions):
+ROC-AUC 0.692, PR-AUC 0.881 (80 % of the rows are abandoned), Brier score 0.144 (base rate 0.162), calibration error
+0.004. The most important features are the time since the last cart change, page views, cart value and cart items.
+
+**Fine-tuning for the demo store (`sites.finetune --site demo`).** The store's own data are its 19,380 finished
+simulated sessions (399,734 rows), split by session 70 / 15 / 15.
+
+| Model (test split) | ROC-AUC | PR-AUC | Brier | Calibration error |
+|---|---|---|---|---|
+| REES46 base model as it is | 0.518 | 0.626 | 0.269 | 0.178 |
+| Trained only on the store's sessions | **0.709** | **0.791** | 0.200 | 0.008 |
+| Base model fine-tuned on the store's sessions | 0.707 | 0.789 | 0.201 | 0.010 |
+
+- The real-data model alone does not transfer to the simulated store: the two stores behave too differently (table
+  above).
+- With all of the store's data, training from scratch is as good as fine-tuning, so the pipeline chose it on
+  validation PR-AUC (0.796 vs 0.795). Platt scaling did not lower the validation Brier score, so no calibration was
+  added. The threshold study picked 0.75 / 0.85 / 0.85.
+- The model `demo-xgb-site-20261206-0733` was uploaded to the API and now serves the demo store.
+
+**How much store data is needed (test PR-AUC, mean of three draws below 100 %).**
+
+| Share of the store's training sessions | Sessions | Store data only | REES46 base, fine-tuned |
+|---|---|---|---|
+| 2 % | 271 | 0.732 | **0.741** |
+| 5 % | 678 | 0.763 | **0.771** |
+| 10 % | 1,356 | 0.776 | **0.779** |
+| 25 % | 3,391 | 0.785 | 0.785 |
+| 50 % | 6,783 | 0.789 | 0.787 |
+| 100 % | 13,566 | 0.791 | 0.789 |
+
+- Pretraining on real shoppers helps a new store while it has fewer than about 1,500 sessions of its own (+0.008 PR-AUC
+  at 271 sessions); after that the store's own data are enough. The gain is small here because REES46 is a very
+  different shop; a base model from a similar store would help more.
+- Plot: `finetune_demo_scarcity.png`. Raw numbers: `finetune_demo.json`, `real_vs_simulated.json` and
+  `../../models/base/rees46_report.json`.
+
+## 11. How to reproduce
 
 Run the API with `RATE_LIMIT_SESSIONS_PER_MINUTE` raised (see README §9). Then, in `ml/` with the virtual environment
 active:
@@ -205,5 +347,29 @@ python -m evaluation.simulation_report --log-file data/holdout_experiment.csv
 
 **Fallback run:** start the API with `MODEL_PATH` pointing to a missing file, and use
 `--log-file data/fallback_experiment.csv` in both commands.
+
+**Policy experiments (section 9):** start the API with `HOLDOUT_PERCENT=20`, `SESSION_END_GRACE_MINUTES=0`,
+`LEARNING_DELAY_SECONDS=90` and both rate limits raised, put the admin login in `ml/.env`, then:
+
+```bash
+python -m evaluation.policy_experiment --selection random --seed 101 --log-file data/policy_random.csv
+python -m evaluation.policy_experiment --selection bandit --seed 202 --log-file data/policy_bandit.csv
+python -m evaluation.policy_experiment --selection rules  --seed 303 --log-file data/policy_rules.csv
+python -m evaluation.policy_experiment --selection bandit --seed 404 --sessions 6000 --actions COUPON,SAVE_CART,REMINDER --log-file data/policy_focus.csv
+python -m evaluation.policy_report --random-log data/policy_random.csv --bandit-log data/policy_bandit.csv \
+  --rules-log data/policy_rules.csv --focus-log data/policy_focus.csv
+```
+
+Each run leaves the demo site in its own mode: switch it back to fixed rules, all actions on and the ₹5,000 coupon
+budget in Admin → Settings afterwards.
+
+**Real data and the store's model (section 10):**
+
+```bash
+python -m realdata.rees46
+python -m training.pretrain
+python -m sites.finetune --site demo --register --activate
+python -m realdata.compare
+```
 
 Wait about 3 minutes after a simulator run before the report, so the abandoned sessions get closed.

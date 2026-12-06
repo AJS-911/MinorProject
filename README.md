@@ -977,6 +977,29 @@ More details are in `ml/evaluation/reports/results.md`.
   - Events API p95 3.25 ms; inference p95 0.35 ms; database write p95 7.9 ms.
   - Benchmarks: 590 ns, 117 ns and 24.6 µs.
   - Treated vs holdout: 24.6 % vs 8.3 %, with only 24 holdout sessions.
+- **After the retention platform (6 Dec 2026, Docker Compose on Apple Silicon):** k6 p95 5.20 ms with 0 % failed
+  (8,264 requests); inference p95 0.56 ms with the demo store's own model; the API container used about 137 MiB.
+
+**Which action works (6 Dec 2026, simulated shoppers; details in `ml/evaluation/reports/results.md` §9):**
+
+| Selection mode (3,000 sessions each) | Purchases after a shown decision | Treated vs holdout sessions |
+|---|---|---|
+| Random test | 21.2 % | +0.6 points (p = 0.80) |
+| Thompson sampling | 23.3 % | +6.2 points (p = 0.005) |
+| Fixed rules | 23.0 % | +4.5 points (p = 0.04) |
+
+- Replaying the rules on the random run's logs (with the logged propensities) predicted 23.7–24.5 % before the rules
+  ran; the rules run measured 23.0 %.
+- In a focused run with three actions, the bandit stopped using "save cart" (the weakest) within about 230 decisions.
+- With 14 actions and nine situations, 3,000 sessions are too few to tell actions apart that differ by a few points.
+
+**Real data and the store's own model (6 Dec 2026; `results.md` §10):**
+- REES46: 40,000 real sessions (2.4 M events); base model test ROC-AUC 0.692, PR-AUC 0.881.
+- On the demo store the base model alone scores ROC-AUC 0.518 (the shops are very different). Trained on the store's
+  19,380 sessions: ROC-AUC 0.709, PR-AUC 0.791, calibration error 0.008; this model now serves the demo store.
+- Fine-tuning the real-data model beats store-only training while the store has fewer than about 1,500 sessions
+  (PR-AUC 0.741 vs 0.732 with 271 sessions); with more store data they are equal.
+
 - **Live deployment, light sample (3 Dec 2026, 48 events):**
   - Events API p50 6.0 ms and inference p50 0.20 ms on Render's free instance.
   - A browser round trip from our laptop took about 110–240 ms.
@@ -991,9 +1014,12 @@ More details are in `ml/evaluation/reports/results.md`.
 | Integration tests | `cd tests/integration && go test -count=1 -v ./...` with the stack running | storage in Valkey and PostgreSQL, duplicates, gzip, invalid requests (400/401/403/413), rate limit (429), purchase → 409, predictions, no intervention for a closing page, intervention outcomes, admin auth on every admin route, site key and origin checks, exit intent and the decision log, orders with server prices, stock and coupons, saved carts, the assistant, a partner site with a product feed and a signed webhook received by the test, and a site model uploaded, assigned and used for new sessions |
 | Failure tests | same with `MIRA_FAILURE_TESTS=1` | Valkey stopped → API still answers and data is stored; NATS stopped → events arrive after restart |
 | End-to-end | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | shopping and checkout, a new visit recorded right away, offline → events delivered later, intervention click and dismiss, exit intent → coupon → discounted order, saved cart opened on another device, MIRA opening the store's help chat, free-shipping add-on from the popup, `mira.js` on another site's page, admin login and pages |
-| Python | `cd ml && python -m unittest discover -s tests -t .` | the shared event converter, REES46 rows, GA4 and Segment importers |
+| Python | `cd ml && python -m unittest discover -s tests -t .` | the shared event converter, REES46 rows, GA4 and Segment importers, and the off-policy estimators on logs with a known answer |
 | Load | `make load` (or `k6 run tests/load/events_load.js`) | throughput, p95 latency and error rate |
 | Benchmarks | `make bench` | feature extraction, policy decision, prediction |
+
+**Latest run (6 Dec 2026, Docker Compose):** Go unit tests in all 14 packages that have tests, integration 18/18 plus both failure
+tests, Playwright 11/11, Python 8/8, k6 thresholds met.
 
 **Test mode:** some tests need an intervention quickly. Start the API with `RISK_LOW_THRESHOLD=0.05`,
 `MIN_EVENTS_FOR_INTERVENTION=3`, `HOLDOUT_PERCENT=0` and keep `RATE_LIMIT_EVENTS_PER_MINUTE=120` for the flood test; for

@@ -1,0 +1,26 @@
+{
+  "rees46": {
+    "sessions": 39967,
+    "abandon_rate": 0.692,
+    "share_with_cart": 0.448,
+    "cart_abandon_rate": 0.409,
+    "median_duration_sec": 197.0,
+    "p90_duration_sec": 1055.0,
+    "mean_products_viewed": 6.44,
+    "mean_idle_periods": 3.4,
+    "mean_searches": 0.0,
+    "share_reaching_checkout": 0.0
+  },
+  "site_demo": {
+    "sessions": 19380,
+    "abandon_rate": 0.641,
+    "share_with_cart": 0.712,
+    "cart_abandon_rate": 0.496,
+    "median_duration_sec": 203.5,
+    "p90_duration_sec": 427.1,
+    "mean_products_viewed": 4.54,
+    "mean_idle_periods": 0.97,
+    "mean_searches": 0.9,
+    "share_reaching_checkout": 0.482
+  }
+}
