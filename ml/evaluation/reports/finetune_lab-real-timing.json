@@ -1,0 +1,239 @@
+{
+  "site": "lab-real-timing",
+  "source": "mira",
+  "sessions": 8000,
+  "rows": 188291,
+  "base_model": "rees46_report.json",
+  "comparison": {
+    "base": {
+      "validation": {
+        "roc_auc": 0.5284,
+        "pr_auc": 0.6736,
+        "precision": 0.6514,
+        "recall": 0.9893,
+        "f1": 0.7856,
+        "confusion_matrix": [
+          [
+            99,
+            9810
+          ],
+          [
+            198,
+            18333
+          ]
+        ],
+        "brier": 0.2561,
+        "brier_base_rate": 0.2272,
+        "expected_calibration_error": 0.1653
+      },
+      "test": {
+        "roc_auc": 0.5337,
+        "pr_auc": 0.6976,
+        "precision": 0.6739,
+        "recall": 0.9893,
+        "f1": 0.8017,
+        "confusion_matrix": [
+          [
+            93,
+            9179
+          ],
+          [
+            205,
+            18971
+          ]
+        ],
+        "brier": 0.2417,
+        "brier_base_rate": 0.2209,
+        "expected_calibration_error": 0.1436
+      }
+    },
+    "scratch": {
+      "validation": {
+        "roc_auc": 0.7513,
+        "pr_auc": 0.8427,
+        "precision": 0.7275,
+        "recall": 0.8703,
+        "f1": 0.7925,
+        "confusion_matrix": [
+          [
+            3869,
+            6040
+          ],
+          [
+            2404,
+            16127
+          ]
+        ],
+        "brier": 0.1849,
+        "brier_base_rate": 0.2272,
+        "expected_calibration_error": 0.0225
+      },
+      "test": {
+        "roc_auc": 0.6974,
+        "pr_auc": 0.8167,
+        "precision": 0.7312,
+        "recall": 0.8605,
+        "f1": 0.7906,
+        "confusion_matrix": [
+          [
+            3205,
+            6067
+          ],
+          [
+            2675,
+            16501
+          ]
+        ],
+        "brier": 0.1945,
+        "brier_base_rate": 0.2209,
+        "expected_calibration_error": 0.0346
+      }
+    },
+    "finetuned": {
+      "validation": {
+        "roc_auc": 0.751,
+        "pr_auc": 0.8427,
+        "precision": 0.7295,
+        "recall": 0.8684,
+        "f1": 0.793,
+        "confusion_matrix": [
+          [
+            3943,
+            5966
+          ],
+          [
+            2438,
+            16093
+          ]
+        ],
+        "brier": 0.1852,
+        "brier_base_rate": 0.2272,
+        "expected_calibration_error": 0.0216
+      },
+      "test": {
+        "roc_auc": 0.696,
+        "pr_auc": 0.8152,
+        "precision": 0.7322,
+        "recall": 0.8537,
+        "f1": 0.7883,
+        "confusion_matrix": [
+          [
+            3285,
+            5987
+          ],
+          [
+            2805,
+            16371
+          ]
+        ],
+        "brier": 0.1952,
+        "brier_base_rate": 0.2209,
+        "expected_calibration_error": 0.0383
+      }
+    },
+    "scratch_calibrated": {
+      "validation": {
+        "roc_auc": 0.7513,
+        "pr_auc": 0.8427,
+        "precision": 0.7279,
+        "recall": 0.8688,
+        "f1": 0.7921,
+        "confusion_matrix": [
+          [
+            3891,
+            6018
+          ],
+          [
+            2432,
+            16099
+          ]
+        ],
+        "brier": 0.1846,
+        "brier_base_rate": 0.2272,
+        "expected_calibration_error": 0.0138
+      },
+      "test": {
+        "roc_auc": 0.6974,
+        "pr_auc": 0.8167,
+        "precision": 0.7315,
+        "recall": 0.8592,
+        "f1": 0.7902,
+        "confusion_matrix": [
+          [
+            3224,
+            6048
+          ],
+          [
+            2700,
+            16476
+          ]
+        ],
+        "brier": 0.195,
+        "brier_base_rate": 0.2209,
+        "expected_calibration_error": 0.0405
+      }
+    }
+  },
+  "selected": "scratch",
+  "deployed": "scratch_calibrated",
+  "calibration": {
+    "a": 1.146111,
+    "b": -0.004798
+  },
+  "thresholds": {
+    "low": 0.75,
+    "medium": 0.85,
+    "high": 0.85
+  },
+  "scarcity_curve": [
+    {
+      "fraction": 0.02,
+      "train_sessions": 112,
+      "scratch_roc_auc": 0.5943,
+      "scratch_pr_auc": 0.7178,
+      "finetuned_roc_auc": 0.6075,
+      "finetuned_pr_auc": 0.7291
+    },
+    {
+      "fraction": 0.05,
+      "train_sessions": 280,
+      "scratch_roc_auc": 0.6259,
+      "scratch_pr_auc": 0.7499,
+      "finetuned_roc_auc": 0.6332,
+      "finetuned_pr_auc": 0.7544
+    },
+    {
+      "fraction": 0.1,
+      "train_sessions": 560,
+      "scratch_roc_auc": 0.6652,
+      "scratch_pr_auc": 0.7861,
+      "finetuned_roc_auc": 0.67,
+      "finetuned_pr_auc": 0.7915
+    },
+    {
+      "fraction": 0.25,
+      "train_sessions": 1400,
+      "scratch_roc_auc": 0.6846,
+      "scratch_pr_auc": 0.801,
+      "finetuned_roc_auc": 0.6862,
+      "finetuned_pr_auc": 0.8045
+    },
+    {
+      "fraction": 0.5,
+      "train_sessions": 2800,
+      "scratch_roc_auc": 0.6924,
+      "scratch_pr_auc": 0.812,
+      "finetuned_roc_auc": 0.692,
+      "finetuned_pr_auc": 0.8117
+    },
+    {
+      "fraction": 1.0,
+      "train_sessions": 5600,
+      "scratch_roc_auc": 0.6974,
+      "scratch_pr_auc": 0.8167,
+      "finetuned_roc_auc": 0.696,
+      "finetuned_pr_auc": 0.8152
+    }
+  ],
+  "version": "lab-real-timing-xgb-site-20261206-0944"
+}

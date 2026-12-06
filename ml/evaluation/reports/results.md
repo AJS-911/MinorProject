@@ -187,81 +187,86 @@ API.
     store's own XGBoost model); database write p95 5.6 ms; 0 fallback predictions, Valkey hit rate 100 %, NATS
     backlog 0. The API container used about 137 MiB (two models and the catalogue cache in memory).
   - Go benchmarks (native, Apple M5): feature extraction 297 ns, rules decision 380 ns, Thompson-sampling decision
-    51.7 µs, ONNX prediction 5.7 µs. These are a different machine from the Windows numbers above.
+    51.7 µs, ONNX prediction 5.7 µs. These are a different machine from the Windows numbers above. After "show
+    nothing", the behaviour situations and the pooled estimates (later the same day): 293 ns, 377 ns, 52.0 µs and
+    5.7 µs; k6 p95 5.01 ms with 0 % failed (8,255 requests).
 
 ## 9. Which action works: policy experiments (6 Dec 2026)
 
 All numbers come from simulated shoppers. Each persona reacts differently to each action (`ml/simulator/personas.py`);
 those reactions are made up, so this section shows that logging, learning and measurement work, not real effects.
 
-- **Setup:** the API ran with `HOLDOUT_PERCENT=20`, `SESSION_END_GRACE_MINUTES=0`, `LEARNING_DELAY_SECONDS=90` and the
-  normal risk bands. For each run, `evaluation.policy_experiment` switched the demo site to one selection mode, restarted
-  its learning window and raised the coupon budget, so coupons stayed available in every run. 3,000 sessions per run
-  (seeds 101, 202, 303), about 4 sessions per second.
-- **A first attempt was discarded:** the random run used up the normal ₹5,000 daily coupon budget, so the later runs
-  could not offer coupons at all and the runs were not comparable.
+**Second round: four policies on the same 10,000 shoppers.** After the first round (summarised at the end of this
+section), five changes were made: a random test and the bandit can choose to **show nothing**; the situation is now the
+stage and the shopper's **behaviour** (comparing, hesitating, direct) instead of the stage and risk band; the bandit
+starts every situation from the action's **rate across all situations**; one bandit run **started from the random
+run's data**; and the runs are **longer and paired** (10,000 sessions, and the same seed gives every run the same
+shoppers: persona, plan and reactions).
 
-**Sessions with a decision, treated vs holdout**
+- **Setup:** the API ran with `HOLDOUT_PERCENT=10`, `SESSION_END_GRACE_MINUTES=0`, `LEARNING_DELAY_SECONDS=75`, the
+  base Random Forest model and the normal risk bands, as in the first round. Runs in this order, seed 2027:
+  random test, bandit started from the random run's data ("warm"), fixed rules, bandit from zero ("cold"). The
+  simulator kept its old fixed pauses (section 10), so the rounds are comparable.
+- **Exact effect:** the simulator knows each shopper's planned outcome, so the purchases a policy added (planned to
+  leave, then bought) and lost (planned to buy, then left) are counted exactly, per 100 treated sessions.
+- **Value per decision:** the response table gives the true expected effect of every action offered at every decision
+  (purchase chance added for a planned leaver, purchase chance lost for an annoyed planned buyer). The chosen action is
+  compared with the **best action per situation** (actions ranked by their average true effect where they were
+  offered, which is what a learner that only sees the situation converges to) and with the **ideal** choice for each
+  shopper, which would need to know the persona.
 
-| Selection | Purchases after a shown decision | Treated sessions | Holdout sessions | Difference (95 % CI) | p (z-test) |
+| Policy (10,000 sessions) | Purchases added per 100 treated sessions (95 % CI) | Added / lost | Value per 100 decisions: first → last third | Showed nothing | Treated vs holdout sessions |
 |---|---|---|---|---|---|
-| Random test | 21.2 % (2,854) | 22.8 % (1,868) | 22.2 % (491) | +0.6 points (−3.6 to 4.7) | 0.80 |
-| Thompson sampling | 23.3 % (2,940) | 24.6 % (1,914) | 18.4 % (473) | +6.2 points (2.2 to 10.2) | 0.005 |
-| Fixed rules | 23.0 % (2,892) | 24.3 % (1,879) | 19.7 % (481) | +4.5 points (0.5 to 8.6) | 0.04 |
+| Random test | +2.06 (1.76 to 2.36) | 2.09 / 0.03 | 1.89: 1.83 → 1.91 | 20 % | +2.7 points, p = 0.10 |
+| Bandit, warm | +2.68 (2.33 to 3.02) | 2.74 / 0.07 | 2.33: 2.10 → 2.56 | 6 % | +2.3 points, p = 0.16 |
+| Fixed rules | **+3.35** (2.97 to 3.73) | 3.42 / 0.07 | **3.02**: 2.88 → 3.11 | never | +5.2 points, p = 0.002 |
+| Bandit, cold | +2.43 (2.11 to 2.76) | 2.49 / 0.06 | 2.12: 1.94 → 2.28 | 18 % | +3.1 points, p = 0.04 |
 
-- Choosing at random among all eligible actions does not help on average: many actions barely move these personas.
-- The rule order (strongest action first) and the bandit both beat their holdout, and they are about equal per shown
-  decision (23.0 % and 23.3 %). The three holdout groups differ by up to 3.8 points from sampling noise alone, so the
-  differences between the three treated groups are not significant.
+The best action per situation is worth 4.45 per 100 decisions and the ideal choice 4.90 (in the first round, with
+the stage and risk band as the situation: 4.1 and 4.9).
 
-**Uplift per situation (random run, actions shown at least 40 times)**
+| Same shoppers, first minus second (per 100 sessions) | Difference (95 % bootstrap CI) | p |
+|---|---|---|
+| Warm bandit − random test | +0.53 (0.25 to 0.84) | < 0.001 |
+| Cold bandit − random test | +0.32 (0.00 to 0.64) | 0.045 |
+| Warm bandit − cold bandit | +0.21 (−0.10 to 0.52) | 0.19 |
+| Fixed rules − warm bandit | +0.70 (0.34 to 1.03) | < 0.001 |
+| Fixed rules − cold bandit | +0.91 (0.58 to 1.23) | < 0.001 |
 
-| Situation | Action | Shown | Bought after | Holdout | Difference (95 % CI) |
-|---|---|---|---|---|---|
-| Browsing, medium risk | Cheaper alternative | 347 | 21.3 % | 16.4 % | +5.0 (−0.7 to 10.7) |
-| Browsing, medium risk | Popular product | 346 | 19.1 % | 16.4 % | +2.7 (−2.9 to 8.3) |
-| Browsing, medium risk | Compare help | 322 | 18.9 % | 16.4 % | +2.6 (−3.1 to 8.3) |
-| Browsing, medium risk | Recommendation | 301 | 14.9 % | 16.4 % | −1.4 (−6.9 to 4.1) |
-| Cart, medium risk | Payment and returns | 40 | 30.0 % | 11.4 % | +18.6 (2.8 to 34.4) |
-| Cart, medium risk | Cart reminder | 42 | 26.2 % | 11.4 % | +14.8 (−0.2 to 29.8) |
+- **The experiments are now conclusive.** Every run met the same 10,000 shoppers (100 % of the paired sessions have
+  the same persona and plan), so a difference of half a purchase per 100 sessions is clearly measured. The classic
+  treated-vs-holdout test on the same runs cannot separate the policies (its intervals overlap).
+- **Both bandits learn**: their value per decision rises across the run (warm 2.10 → 2.56, cold 1.94 → 2.28), and both
+  beat the random test. Starting from the random run's data is better than starting from zero, but within 10,000
+  sessions the gap is not significant.
+- **"Show nothing" is rarely right here:** only 2 % of decisions are ones where every action would hurt (the annoyed
+  focused buyers). The warm bandit learned to show nothing in 6 % of decisions; the cold bandit still does in 18 %.
+- **The fixed rules still win**, by 0.7 purchases per 100 sessions over the warm bandit. They put help chat first at
+  checkout, which is the strongest action for the checkout hesitators (9.4 vs 5.2 purchases added per 100 of them).
+  For the cart abandoners the two are level within noise (4.5 vs 4.2); neither learned that coupons work best for them.
+- **Why the bandit is slow:** an action's effect is a few points on purchase rates of 20 to 40 %, and different
+  shoppers are offered different actions. A recommendation needs only one viewed product, so it is also offered to
+  focused buyers early in their visit, who buy anyway; its purchase rate looks high for the wrong reason. In the last
+  third the warm bandit chose "popular product" in 71 % of the browsing-and-comparing decisions and recommendations in
+  71 % of the browsing-and-direct ones, while the best actions there are the cheaper alternative and compare help.
+  An offline check scored greedy choices learned from the whole random run against the rules run's decisions: choosing
+  by purchase rate after the action reaches 1.98 per 100 decisions, choosing by the difference from "show nothing" in
+  decisions where the action was offered reaches 2.39 (that removes the offer bias), and the rules reach 3.02. So
+  purchases alone are a noisy teacher; the rules carry knowledge that 10,000 sessions do not reveal.
+- **Single cells mislead:** in the random run, "show nothing" seems to lift purchases by 13 points over the holdout in
+  one situation (95 % CI −1 to 28), although it does nothing; the session's other decision counts too.
 
-- Most per-action differences are a few points with wide intervals. Telling apart two actions that differ by 3 points
-  at a 20 % purchase rate needs about 2,900 shown decisions per action (80 % power, α = 0.05); 3,000 sessions give
-  100–350 per action and situation.
-- That is also why the bandit, with all 14 actions on, did not settle on one action per situation within 3,000 sessions
-  (its share of the random run's best action fell from 30 % to 13 %; the random run's "best" is itself uncertain).
+**Replaying the rules on the random run's logs (10,864 decisions, propensity 1/k):** IPS 21.1 %, self-normalised IPS
+21.5 %, doubly robust 21.3 %; the rules run then measured 23.3 % per decision. The replay was about 2 points low this
+time (in the first round it was about 1 point high): a session can have two decisions, and in the random run the other
+one was random, so a replay of one decision at a time carries part of the logging policy's value.
 
-**Replaying other policies on the random run's logs (2,854 shown decisions, propensity 1/k)**
-
-| Policy | IPS | Self-normalised IPS | Doubly robust | Measured online |
-|---|---|---|---|---|
-| Logged random policy | — | — | — | 21.2 % |
-| Fixed rules | 24.5 % | 23.7 % | 24.0 % | 23.0 % (rules run) |
-| Best action per situation, learned from the other half | 24.6 % | 24.2 % | 24.9 % | — |
-| Best action per situation, learned by the bandit run | 22.6 % | 22.8 % | 22.4 % | — |
-
-- The replay predicted the rules policy at 23.7–24.5 % per shown decision before it ran; the rules run then measured
-  23.0 %, within about one point. So the random logs and their propensities are enough to judge a new policy before
-  switching it on.
-- The direct method alone over-estimates the learned greedy policy (30.9 %), because it trusts the same noisy
-  averages that chose the action; the doubly robust estimate corrects this with the logged outcomes.
-
-**Focused bandit run (6,000 sessions, seed 404, only coupon, save cart and cart reminder switched on).** These three
-actions differ a lot for the simulated cart abandoners, so this run shows the bandit learning where the effect is large.
-
-| High-risk cart situation | First third | Second third | Last third | Bought after (all 685 shown) |
-|---|---|---|---|---|
-| Save cart | 43 % | 15 % | 14 % | 16.3 % (166) |
-| Coupon | 30 % | 46 % | 48 % | 26.8 % (284) |
-| Cart reminder | 26 % | 39 % | 38 % | 40.0 % (235) |
-
-- The bandit dropped "save cart", which led to the fewest purchases, within about 230 decisions.
-- When all three actions were offered (185 decisions), it settled on the cart reminder (57 % → 85 % → 97 % of those
-  choices). Coupons are only offered for carts of ₹1,499 or more, and a session's purchase counts for both of its
-  decisions, so the raw rates above mix different carts; they are not a clean coupon-vs-reminder comparison.
-- Sessions with a decision: 27.6 % bought when treated (1,881) vs 22.1 % in the holdout (512), +5.5 points
-  (1.4 to 9.6), p = 0.012.
-
+**First round (3,000 sessions per run, seeds 101, 202 and 303, situation = stage and risk band, `HOLDOUT_PERCENT=20`).**
+Purchases after a shown decision: random 21.2 %, bandit 23.3 %, rules 23.0 %; treated vs holdout sessions +0.6 points
+(p = 0.80), +6.2 (p = 0.005) and +4.5 (p = 0.04); value per 100 decisions against the same response table: 2.4, 2.5
+and 3.0. With different shoppers in every run and 3,000 sessions, those differences could not be told apart. A focused
+bandit run with only coupon, save cart and cart reminder dropped save cart (the weakest) within about 230 decisions.
+The first round's raw numbers are in `policy_experiment.json` as committed in `aec90a6`.
 
 ## 10. Real shopper data and a model per store (6 Dec 2026)
 
@@ -320,6 +325,46 @@ simulated sessions (399,734 rows), split by session 70 / 15 / 15.
 - Plot: `finetune_demo_scarcity.png`. Raw numbers: `finetune_demo.json`, `real_vs_simulated.json` and
   `../../models/base/rees46_report.json`.
 
+**Pauses taken from real shoppers (`realdata.profile`, `--timing rees46`).** The REES46 sessions have 244,897 pauses
+between a product view or cart addition and the next one: median 31 s, 51 % longer than 30 s, 99th percentile 576 s
+(longer pauses are cut at 1,200 s). The simulator now draws the pause before each product view and cart addition from
+these quantiles (`ml/simulator/real_gaps.json`), and a pause over 30 s adds an IDLE event after 30 s, as the browser
+SDK does. The other steps (search, checkout, purchase, leaving) keep their short fixed ranges. Two lab sites with every
+action switched off got the same 8,000 shoppers (seed 31), once with the old fixed pauses and once with the real ones:
+
+| | REES46 (real) | Old fixed pauses | Real pauses |
+|---|---|---|---|
+| Median session length | 197 s | 199 s | 441 s |
+| 90th percentile length | 1,055 s | 426 s | 1,063 s |
+| Idle periods per session | 3.4 | 0.96 | 4.0 |
+| Abandonment | 69.2 % | 66.5 % | 66.5 % |
+| REES46 base model as it is: ROC-AUC | — | 0.521 | 0.534 |
+| REES46 base model: PR-AUC vs share of abandoned rows | — | 0.650 vs 0.650 | 0.698 vs 0.674 |
+| Trained on the lab's sessions: ROC-AUC / PR-AUC | — | 0.735 / 0.827 | 0.697 / 0.817 |
+
+| Lab training sessions (test PR-AUC) | Old pauses: lab data only | Old pauses: fine-tuned | Real pauses: lab data only | Real pauses: fine-tuned |
+|---|---|---|---|---|
+| 112 (2 %) | 0.746 | **0.758** | 0.718 | **0.729** |
+| 280 (5 %) | 0.788 | **0.800** | 0.750 | **0.754** |
+| 560 (10 %) | 0.796 | **0.808** | 0.786 | **0.792** |
+| 1,400 (25 %) | 0.818 | 0.821 | 0.801 | 0.805 |
+| 2,800 (50 %) | 0.824 | 0.825 | 0.812 | 0.812 |
+| 5,600 (100 %) | 0.827 | 0.828 | 0.817 | 0.815 |
+
+- The real pauses match REES46's long sessions and its pauses (90th percentile and idle periods). The median session
+  becomes too long, because the simulated shoppers also search, check out and hesitate on purpose, which REES46 does
+  not record.
+- The real-data model gains a little: with the old pauses it had no skill at all on the lab (its PR-AUC equals the
+  share of abandoned rows); with the real pauses it is slightly better than chance. Fine-tuning still helps by about
+  0.01 PR-AUC with a few hundred sessions. So pause timing was only a small part of why the real-data model does not
+  transfer: the two shops differ in what shoppers do, not only in how long they wait.
+- The real pauses make the store's own model's job harder (ROC-AUC 0.735 → 0.697), because a pause no longer marks
+  only the hesitating personas. That is closer to a real shop.
+- `simulate_traffic` now uses the real pauses by default; `--timing simple` gives the old fixed ranges. The policy
+  experiments in section 9 keep the old timing, so they stay comparable with the earlier runs.
+- Raw numbers: `real_vs_simulated_timing.json`, `finetune_lab-simple-timing.json` and `finetune_lab-real-timing.json`
+  (plots `finetune_lab-*_scarcity.png`).
+
 ## 11. How to reproduce
 
 Run the API with `RATE_LIMIT_SESSIONS_PER_MINUTE` raised (see README §9). Then, in `ml/` with the virtual environment
@@ -348,20 +393,22 @@ python -m evaluation.simulation_report --log-file data/holdout_experiment.csv
 **Fallback run:** start the API with `MODEL_PATH` pointing to a missing file, and use
 `--log-file data/fallback_experiment.csv` in both commands.
 
-**Policy experiments (section 9):** start the API with `HOLDOUT_PERCENT=20`, `SESSION_END_GRACE_MINUTES=0`,
-`LEARNING_DELAY_SECONDS=90` and both rate limits raised, put the admin login in `ml/.env`, then:
+**Policy experiments (section 9):** start the API with `HOLDOUT_PERCENT=10`, `SESSION_END_GRACE_MINUTES=0`,
+`LEARNING_DELAY_SECONDS=75` and both rate limits raised, put the admin login in `ml/.env`, and point the demo site at
+the base model (Admin → Model) to match these runs. Then, in this order:
 
 ```bash
-python -m evaluation.policy_experiment --selection random --seed 101 --log-file data/policy_random.csv
-python -m evaluation.policy_experiment --selection bandit --seed 202 --log-file data/policy_bandit.csv
-python -m evaluation.policy_experiment --selection rules  --seed 303 --log-file data/policy_rules.csv
-python -m evaluation.policy_experiment --selection bandit --seed 404 --sessions 6000 --actions COUPON,SAVE_CART,REMINDER --log-file data/policy_focus.csv
-python -m evaluation.policy_report --random-log data/policy_random.csv --bandit-log data/policy_bandit.csv \
-  --rules-log data/policy_rules.csv --focus-log data/policy_focus.csv
+python -m evaluation.policy_experiment --selection random --seed 2027 --sessions 10000 --delay 0.05 --log-file data/policy_v2_random.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --keep-learning --log-file data/policy_v2_bandit_warm.csv
+python -m evaluation.policy_experiment --selection rules  --seed 2027 --sessions 10000 --delay 0.05 --log-file data/policy_v2_rules.csv
+python -m evaluation.policy_experiment --selection bandit --seed 2027 --sessions 10000 --delay 0.1 --log-file data/policy_v2_bandit_cold.csv
+python -m evaluation.policy_report --run random=data/policy_v2_random.csv --run bandit_warm=data/policy_v2_bandit_warm.csv \
+  --run rules=data/policy_v2_rules.csv --run bandit_cold=data/policy_v2_bandit_cold.csv
 ```
 
-Each run leaves the demo site in its own mode: switch it back to fixed rules, all actions on and the ₹5,000 coupon
-budget in Admin → Settings afterwards.
+Each run leaves the demo site in its own mode, with its webhook events switched off so that thousands of simulated
+abandoned carts do not reach the store's receiver: switch it back to fixed rules, all actions on, the ₹5,000 coupon
+budget, its webhook events and its own model afterwards.
 
 **Real data and the store's model (section 10):**
 
@@ -370,6 +417,17 @@ python -m realdata.rees46
 python -m training.pretrain
 python -m sites.finetune --site demo --register --activate
 python -m realdata.compare
+```
+
+For the pause comparison, create two sites in Admin → Sites, switch every action off on both, and run:
+
+```bash
+python -m realdata.profile
+python -m simulator.simulate_traffic --sessions 8000 --seed 31 --timing simple --site-key <first key> --log-file data/lab_simple.csv
+python -m simulator.simulate_traffic --sessions 8000 --seed 31 --timing rees46 --site-key <second key> --log-file data/lab_rees46.csv
+python -m realdata.compare --site lab-simple-timing --site lab-real-timing --output evaluation/reports/real_vs_simulated_timing.json
+python -m sites.finetune --site lab-simple-timing
+python -m sites.finetune --site lab-real-timing
 ```
 
 Wait about 3 minutes after a simulator run before the report, so the abandoned sessions get closed.

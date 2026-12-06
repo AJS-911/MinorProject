@@ -1,0 +1,38 @@
+{
+  "rees46": {
+    "sessions": 39967,
+    "abandon_rate": 0.692,
+    "share_with_cart": 0.448,
+    "cart_abandon_rate": 0.409,
+    "median_duration_sec": 197.0,
+    "p90_duration_sec": 1055.0,
+    "mean_products_viewed": 6.44,
+    "mean_idle_periods": 3.4,
+    "mean_searches": 0.0,
+    "share_reaching_checkout": 0.0
+  },
+  "site_lab-simple-timing": {
+    "sessions": 8000,
+    "abandon_rate": 0.665,
+    "share_with_cart": 0.702,
+    "cart_abandon_rate": 0.523,
+    "median_duration_sec": 198.5,
+    "p90_duration_sec": 425.6,
+    "mean_products_viewed": 4.51,
+    "mean_idle_periods": 0.96,
+    "mean_searches": 0.9,
+    "share_reaching_checkout": 0.467
+  },
+  "site_lab-real-timing": {
+    "sessions": 8000,
+    "abandon_rate": 0.665,
+    "share_with_cart": 0.702,
+    "cart_abandon_rate": 0.523,
+    "median_duration_sec": 440.9,
+    "p90_duration_sec": 1063.2,
+    "mean_products_viewed": 4.51,
+    "mean_idle_periods": 4.04,
+    "mean_searches": 0.9,
+    "share_reaching_checkout": 0.467
+  }
+}
