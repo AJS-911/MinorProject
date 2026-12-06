@@ -435,7 +435,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 
 ### Database, Valkey and NATS setup
 - **PostgreSQL:** nothing to do by hand. When the API starts it runs `schema.go` (all `CREATE TABLE IF NOT EXISTS …`)
-  and inserts the 40 demo products (`ON CONFLICT DO NOTHING`). This works the same on local PostgreSQL and on Neon.
+  and inserts the 40 demo products (an existing product keeps its data; its stock is topped up to the seed level). This works the same on local PostgreSQL and on Neon.
   To start from an empty database locally: `docker compose down -v`.
 - **Valkey:** only a URL is needed (`VALKEY_URL`). Keys used: `session:{id}` (30 min TTL), `event:{id}` (24 h, duplicate
   check) and `rl:…` (rate-limit counters, 1 minute).
@@ -862,7 +862,9 @@ Event types: `SESSION_START`, `PAGE_VIEW`, `PRODUCT_VIEW`, `SEARCH`, `PRODUCT_CL
 idle events and cart changes, the unique viewed products, cart items and value, checkout start, timestamps of the last
 activity / product view / cart change, the latest risk and model version, the holdout flag and the intervention history.
 
-**The 25 features** (the same formulas in Go and Python, based on event time so they are reproducible):
+**The 25 features** (the same formulas in Go and Python, based on event time so they are reproducible; the base model
+in the API image was trained before `exit_intents` was added and uses the other 24 — a model only reads the features
+listed in its metadata):
 `session_duration_sec`, `event_count`, `events_per_minute`, `page_views`, `products_viewed`, `unique_products`,
 `product_repetition`, `click_count`, `search_count`, `searches_per_minute`, `cart_items`, `cart_value`,
 `cart_additions`, `cart_removals`, `cart_changes`, `cart_instability`, `checkout_started`, `checkout_duration_sec`,
