@@ -149,6 +149,19 @@ var actions = []action{
 	}},
 }
 
+type CatalogEntry struct {
+	Type            string `json:"type"`
+	MinimumPriority string `json:"minimum_priority"`
+}
+
+func Catalog() []CatalogEntry {
+	entries := make([]CatalogEntry, len(actions))
+	for i, option := range actions {
+		entries[i] = CatalogEntry{Type: option.kind, MinimumPriority: option.band}
+	}
+	return entries
+}
+
 func Decide(in Input, cfg Config, rng *rand.Rand) Decision {
 	priority, reason, ok := Screen(in.State, in.Prediction, in.Trigger, cfg)
 	if !ok {

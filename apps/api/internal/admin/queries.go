@@ -273,7 +273,7 @@ func (q *Queries) Learning(ctx context.Context, siteID string) (LearningReport, 
 		SELECT i.type, i.segment, count(*)::int,
 			(count(*) FILTER (WHERE i.shown))::int,
 			(count(*) FILTER (WHERE i.clicked))::int,
-			(count(*) FILTER (WHERE s.status = 'converted'))::int,
+			(count(*) FILTER (WHERE i.shown AND s.status = 'converted'))::int,
 			avg(i.propensity)::float8
 		FROM interventions i JOIN sessions s ON s.session_id = i.session_id
 		WHERE s.site_id = $1 AND NOT i.holdout AND i.segment <> '' AND i.created_at >= $2

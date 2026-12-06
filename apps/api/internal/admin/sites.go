@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"mira-stream/api/internal/ids"
+	"mira-stream/api/internal/policy"
 	"mira-stream/api/internal/respond"
 	"mira-stream/api/internal/shop"
 	"mira-stream/api/internal/sites"
@@ -35,6 +36,10 @@ type SiteAdmin struct {
 func NewSiteAdmin(repo *sites.Repository, registry *sites.Registry, outbox *webhooks.Outbox, shopRepo *shop.Repository,
 	catalog *shop.Catalog, queries *Queries, allowHTTP bool) *SiteAdmin {
 	return &SiteAdmin{repo: repo, registry: registry, outbox: outbox, shop: shopRepo, catalog: catalog, queries: queries, allowHTTP: allowHTTP}
+}
+
+func (a *SiteAdmin) Actions(c *gin.Context) {
+	c.JSON(http.StatusOK, policy.Catalog())
 }
 
 func (a *SiteAdmin) List(c *gin.Context) {

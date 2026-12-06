@@ -195,6 +195,18 @@ func TestRulesPickTheStrongestEligibleAction(t *testing.T) {
 	}
 }
 
+func TestCatalogListsEveryInterventionTypeOnce(t *testing.T) {
+	catalog := Catalog()
+	if len(catalog) != len(events.InterventionTypes) {
+		t.Fatalf("catalog has %d actions, want %d", len(catalog), len(events.InterventionTypes))
+	}
+	for i, entry := range catalog {
+		if entry.Type != events.InterventionTypes[i] || bandRank[entry.MinimumPriority] == 0 {
+			t.Errorf("catalog entry %d is %+v, want type %s with a valid band", i, entry, events.InterventionTypes[i])
+		}
+	}
+}
+
 func TestExitIntentRaisesPriority(t *testing.T) {
 	cartState := withCart(activeState(), 1, 700)
 	in := input(cartState, risk(0.10))

@@ -94,6 +94,7 @@ func NewRouter(cfg config.Config, valkey *redis.Client, tokens *auth.Manager, re
 	adminRoutes.GET("/sessions", requireAdmin, handlers.Admin.ListSessions)
 	adminRoutes.GET("/sessions/:id", requireAdmin, handlers.Admin.SessionDetail)
 	adminRoutes.GET("/model", requireAdmin, handlers.Admin.Model)
+	adminRoutes.GET("/actions", requireAdmin, handlers.Sites.Actions)
 	adminRoutes.GET("/sites", requireAdmin, handlers.Sites.List)
 	adminRoutes.POST("/sites", requireAdmin, handlers.Sites.Create)
 	adminRoutes.PUT("/sites/:id", requireAdmin, handlers.Sites.Update)
