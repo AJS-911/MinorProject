@@ -1,3 +1,4 @@
+import { miraConfig } from "./config";
 import { newEventId } from "./ids";
 import { clearSession, getSession, hasSession } from "./session";
 import { RejectedBatchError, SessionClosedError, sendBatch } from "./transport";
@@ -21,7 +22,6 @@ const BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 50;
 const MAX_QUEUE_SIZE = 200;
 const FLUSH_INTERVAL_MS = 5000;
-const IDLE_SECONDS = Number(process.env.NEXT_PUBLIC_MIRA_IDLE_SECONDS ?? "30");
 const EXIT_INTENT_GAP_MS = 30_000;
 
 function showWarning(message: string) {
@@ -170,9 +170,10 @@ class MiraTracker {
 
   private resetIdleTimer() {
     clearTimeout(this.idleTimer);
+    const idleSeconds = miraConfig.idleSeconds;
     this.idleTimer = setTimeout(() => {
-      this.track("IDLE", { metadata: { idle_seconds: IDLE_SECONDS } });
-    }, IDLE_SECONDS * 1000);
+      this.track("IDLE", { metadata: { idle_seconds: idleSeconds } });
+    }, idleSeconds * 1000);
   }
 
   private handleActivity = () => {

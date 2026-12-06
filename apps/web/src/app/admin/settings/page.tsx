@@ -1,5 +1,6 @@
 "use client";
 
+import IntegrationPanel from "@/components/admin/IntegrationPanel";
 import NewSiteForm from "@/components/admin/NewSiteForm";
 import ProductFeedPanel from "@/components/admin/ProductFeedPanel";
 import SiteSettingsForm from "@/components/admin/SiteSettingsForm";
@@ -31,6 +32,7 @@ export default function AdminSettingsPage() {
         </p>
       </div>
       <SiteSettingsForm key={site.site_id} site={site} catalog={catalog.data} onSaved={sites.reload} />
+      <IntegrationPanel site={site} />
       <WebhookPanel key={`hooks-${site.site_id}`} site={site} onChanged={sites.reload} />
       {site.site_id !== "demo" && <ProductFeedPanel key={`feed-${site.site_id}`} siteId={site.site_id} />}
       <NewSiteForm onCreated={sites.reload} />

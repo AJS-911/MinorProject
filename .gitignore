@@ -21,3 +21,4 @@ ml/models/*.joblib
 tests/e2e/test-results/
 tests/e2e/playwright-report/
 tests/load/load-summary.json
+apps/web/public/mira.js

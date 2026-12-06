@@ -1,4 +1,4 @@
-import { API_URL } from "@/lib/api";
+import { miraConfig } from "./config";
 import type { BatchResponse, MiraEvent } from "./types";
 
 const MAX_ATTEMPTS = 3;
@@ -43,7 +43,7 @@ export async function sendBatch(events: MiraEvent[], token: string, keepalive: b
   for (let attempt = 1; ; attempt++) {
     let response: Response | null = null;
     try {
-      response = await fetch(`${API_URL}/api/v1/events`, { method: "POST", headers, body, keepalive });
+      response = await fetch(`${miraConfig.apiUrl}/api/v1/events`, { method: "POST", headers, body, keepalive });
     } catch {
       response = null;
     }

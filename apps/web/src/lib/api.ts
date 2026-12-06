@@ -1,4 +1,4 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+import { miraConfig } from "./mira/config";
 
 export class ApiError extends Error {
   status: number;
@@ -17,7 +17,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
   let response: Response;
   try {
-    response = await fetch(API_URL + path, { ...init, headers });
+    response = await fetch(miraConfig.apiUrl + path, { ...init, headers });
   } catch {
     throw new Error("Could not reach the server. Please check your connection and try again.");
   }
