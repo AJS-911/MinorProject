@@ -593,6 +593,7 @@ run only. The report saves `policy_experiment.json`.
 python -m realdata.rees46                  (streams the start of the public REES46 October 2019 file, about 2.4 M events)
 python -m training.pretrain                (base XGBoost model → models/base/)
 python -m sites.finetune --site demo --register --activate
+python -m sites.upload --site demo --activate --api-url https://<api>   (upload the saved model elsewhere, no retraining)
 python -m realdata.compare                 (real vs simulated sessions)
 python -m unittest discover -s tests -t .  (importer tests)
 ```
@@ -679,8 +680,9 @@ products; DevTools shows `POST /api/v1/events → 200` without CORS errors; the 
   0.16 of a CPU core under the k6 load (39 requests/s), so memory is not a concern and the CPU limit only matters for
   sustained traffic.
 - Training always happens locally; the base model travels inside the Docker image.
-- A site's own model is uploaded to the running API (`python -m sites.finetune --site demo --register --activate
-  --api-url https://<your-api>.onrender.com`) and stored in PostgreSQL, so it survives redeploys without a new image.
+- A site's own model is uploaded to the running API and stored in PostgreSQL, so it survives redeploys without a new
+  image: `python -m sites.upload --site demo --activate --api-url https://<your-api>.onrender.com` sends the saved model
+  in `ml/models/sites/demo/` (put the production admin login in `ml/.env` for that command only).
 - Webhooks for the demo store are optional. To use them, set the same random secret as `DEMO_WEBHOOK_SECRET` on Render
   and `MIRA_WEBHOOK_SECRET` on Vercel, and `DEMO_WEBHOOK_URL=https://<your-web>.vercel.app/api/mira/webhook` on Render.
   Without `SMTP_URL` the receiver accepts webhooks but sends no email.
