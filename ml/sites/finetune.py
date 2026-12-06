@@ -202,7 +202,7 @@ def main():
 
     features, labels, groups = model_inputs(dataset)
     splits = split_by_session(features, labels, groups)
-    train, validation, test = splits["train"], splits["validation"], splits["test"]
+    train, validation = splits["train"], splits["validation"]
     base_rate = float(labels[train].mean())
     print(f"Site {args.site}: {dataset['session_id'].nunique()} sessions, {len(dataset)} rows, "
           f"abandon rate {labels.mean():.3f}")
