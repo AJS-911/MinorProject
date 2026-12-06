@@ -185,6 +185,22 @@ def off_policy(random_decisions, bandit_decisions):
     }
 
 
+def focus_curve(decisions, segment):
+    treated = shown_treated(decisions)
+    treated = treated[treated["segment"] == segment]
+    size = len(treated) // CURVE_PARTS
+    parts = [treated.iloc[number * size:(number + 1) * size] for number in range(CURVE_PARTS)]
+    return {
+        "segment": segment,
+        "decisions": len(treated),
+        "share_by_part": [{action: round(float(share), 3) for action, share in part["type"].value_counts(normalize=True).items()}
+                          for part in parts],
+        "conversion_by_action": {action: {"shown": len(group), "bought": round(float(group["converted"].mean()), 4)}
+                                 for action, group in treated.groupby("type")},
+        "conversion_by_part": [round(float(part["converted"].mean()), 4) for part in parts],
+    }
+
+
 def print_report(report):
     print("Online results (sessions with a decision)")
     for name, result in report["runs"].items():
@@ -209,6 +225,12 @@ def print_report(report):
     print("\nOff-policy estimates from the random run:")
     for name, value in report["off_policy"].items():
         print(f"  {name}: {value}")
+    if "focused_bandit" in report:
+        focus = report["focused_bandit"]
+        print(f"\nFocused bandit run, {focus['segment']} ({focus['decisions']} shown decisions):")
+        for number, shares in enumerate(focus["share_by_part"], start=1):
+            print(f"  part {number}: {shares}")
+        print(f"  purchases after each action: {focus['conversion_by_action']}")
 
 
 def main():
@@ -216,6 +238,8 @@ def main():
     parser.add_argument("--random-log", type=Path, required=True)
     parser.add_argument("--bandit-log", type=Path, required=True)
     parser.add_argument("--rules-log", type=Path, required=True)
+    parser.add_argument("--focus-log", type=Path, help="bandit run with only a few actions switched on")
+    parser.add_argument("--focus-segment", default="cart/high")
     args = parser.parse_args()
 
     runs = {"random": load_run(args.random_log), "bandit": load_run(args.bandit_log), "rules": load_run(args.rules_log)}
@@ -228,6 +252,10 @@ def main():
         "bandit_learning": learning_curve(decisions["bandit"], best_actions(decisions["random"])),
         "off_policy": off_policy(decisions["random"], decisions["bandit"]),
     }
+    if args.focus_log:
+        focus_sessions, focus_decisions = load_run(args.focus_log)
+        report["focused_bandit"] = {**focus_curve(focus_decisions, args.focus_segment),
+                                    "session_results": online_result(focus_sessions)}
     write_json(report, REPORT_FILE)
     print_report(report)
     print(f"\nSaved {REPORT_FILE.relative_to(REPORT_FILE.parents[2])}")
