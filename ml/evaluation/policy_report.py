@@ -137,6 +137,14 @@ def oracle(rows, ranking):
     }
 
 
+def rule_following(rows):
+    departed = rows["type"] != rows["eligible"].str[0]
+    return {
+        "follows_rules_share": round(float((~departed).mean()), 3),
+        "preferred_other_share": round(float((departed & (rows["propensity"] > 0.5)).mean()), 3),
+    }
+
+
 def thirds(rows):
     ordered = rows.sort_values("created_at")
     size = len(ordered) // PARTS
@@ -264,20 +272,21 @@ def off_policy(logged_decisions, rules_decisions):
 def print_report(report):
     print("Exact effect in the simulation (per 100 treated sessions, from each shopper's planned outcome)")
     for name, run in report["runs"].items():
-        effect, value = run["simulation_effect"], run["oracle"]
-        print(f"  {name:<12} net {effect['net_per_100']:+.2f} {effect['net_ci95']}  added {effect['added_per_100']:.2f}"
+        effect, value, choices = run["simulation_effect"], run["oracle"], run["choices"]
+        print(f"  {name:<16} net {effect['net_per_100']:+.2f} {effect['net_ci95']}  added {effect['added_per_100']:.2f}"
               f"  lost {effect['lost_per_100']:.2f}  | per 100 decisions: chosen {value['chosen_per_100']:.2f}"
               f", best per situation {value['best_per_situation_per_100']:.2f}, ideal {value['ideal_per_100']:.2f}"
-              f", nothing chosen {value['nothing_chosen_share']:.0%}  | by third {run['learning_by_third']}")
+              f", nothing chosen {value['nothing_chosen_share']:.0%}  | by third {run['learning_by_third']}"
+              f"  | rules' choice {choices['follows_rules_share']:.1%}, preferred another {choices['preferred_other_share']:.1%}")
     print("\nPaired comparisons on the same shoppers (net per 100 sessions, first minus second)")
     for pair, result in report["paired"].items():
-        print(f"  {pair:<28} {result['net_difference_per_100']:+.2f} {result['ci95']}  p={result['p_value']}"
+        print(f"  {pair:<36} {result['net_difference_per_100']:+.2f} {result['ci95']}  p={result['p_value']}"
               f"  sessions {result['sessions']}  same shoppers {result['same_shoppers']:.0%}")
     print("\nTreated vs holdout sessions")
     for name, run in report["runs"].items():
         if "treated_vs_holdout" in run["online"]:
             difference = run["online"]["treated_vs_holdout"]
-            print(f"  {name:<12} {difference['difference']:+.4f} {difference['difference_ci95']} p={difference['z_test_p_value']}")
+            print(f"  {name:<16} {difference['difference']:+.4f} {difference['difference_ci95']} p={difference['z_test_p_value']}")
     print("\nOff-policy estimates from the logging run:")
     for name, value in report.get("off_policy", {}).items():
         print(f"  {name}: {value}")
@@ -309,6 +318,7 @@ def main():
                 "online": online_result(sessions),
                 "simulation_effect": simulation_effect(sessions),
                 "oracle": oracle(valued[name], ranking),
+                "choices": rule_following(valued[name]),
                 "learning_by_third": learning_by_third(valued[name]),
                 "choices_last_third": choices_last_third(valued[name], ranking),
             }

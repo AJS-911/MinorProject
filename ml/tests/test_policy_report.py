@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 
 from evaluation.policy_report import (
-    NO_ACTION, action_estimates, action_value, estimate, greedy_policy, oracle, paired, reward_model, rules_policy,
-    simulation_effect, situation_ranking, with_values,
+    NO_ACTION, action_estimates, action_value, estimate, greedy_policy, oracle, paired, reward_model, rule_following,
+    rules_policy, simulation_effect, situation_ranking, with_values,
 )
 
 
@@ -76,6 +76,15 @@ class SimulationTruthTest(unittest.TestCase):
         self.assertAlmostEqual(result["best_per_situation_per_100"], round(100 * (0.24 - 0.8 * 0.05) / 2, 2))
         self.assertAlmostEqual(result["ideal_per_100"], 12.0)
         self.assertEqual(result["harmful_to_show_share"], 0.5)
+
+    def test_rule_following_separates_exploring_from_preferring_another_action(self):
+        eligible = ["REMINDER", "COUPON", NO_ACTION]
+        rows = pd.DataFrame({
+            "eligible": [eligible] * 4,
+            "type": ["REMINDER", "COUPON", "COUPON", NO_ACTION],
+            "propensity": [0.967, 0.017, 0.967, 0.017],
+        })
+        self.assertEqual(rule_following(rows), {"follows_rules_share": 0.25, "preferred_other_share": 0.25})
 
     def test_simulation_effect_counts_saved_and_lost_treated_sessions(self):
         effect = simulation_effect(sessions([1, 0, 0, -1, 1], holdout=[False, False, False, False, True]))
