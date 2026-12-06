@@ -1,13 +1,31 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 
 const apiUrl = process.env.API_URL ?? "http://localhost:8080";
 const webUrl = process.env.WEB_URL ?? "http://localhost:3000";
 const username = process.env.ADMIN_USERNAME ?? "";
 const password = process.env.ADMIN_PASSWORD ?? "";
-const partnerOrigin = "http://partner.localhost";
 const siteName = "E2E Partner Store";
 
 type Site = { site_id: string; site_key: string; name: string; settings: Record<string, unknown> & { actions: Record<string, boolean> } };
+
+let partnerServer: Server;
+let partnerOrigin = "";
+let partnerPage = "";
+
+test.beforeAll(async () => {
+  partnerServer = createServer((_, response) => {
+    response.writeHead(200, { "Content-Type": "text/html" });
+    response.end(partnerPage);
+  });
+  await new Promise<void>((resolve) => partnerServer.listen(0, "127.0.0.1", resolve));
+  partnerOrigin = `http://127.0.0.1:${(partnerServer.address() as AddressInfo).port}`;
+});
+
+test.afterAll(() => {
+  partnerServer.close();
+});
 
 test("another store can use MIRA with one script tag", async ({ page, request }) => {
   test.skip(!username || !password, "set ADMIN_USERNAME and ADMIN_PASSWORD to run the embed test");
@@ -25,13 +43,8 @@ test("another store can use MIRA with one script tag", async ({ page, request })
   });
   expect(saved.ok()).toBeTruthy();
 
-  await page.route(`${partnerOrigin}/**`, (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: `<!doctype html><html><body><h1>Partner store</h1>
-        <script src="${webUrl}/mira.js" data-site-key="${site.site_key}" data-api="${apiUrl}"></script></body></html>`,
-    }),
-  );
+  partnerPage = `<!doctype html><html><body><h1>Partner store</h1>
+    <script src="${webUrl}/mira.js" data-site-key="${site.site_key}" data-api="${apiUrl}"></script></body></html>`;
   await page.goto(`${partnerOrigin}/books`);
   await page.waitForFunction(() => window.mira !== undefined);
 

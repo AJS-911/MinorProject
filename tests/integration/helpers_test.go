@@ -22,6 +22,8 @@ var (
 	database   *pgxpool.Pool
 	valkey     *redis.Client
 	eventCount int
+
+	cachedAdminToken string
 )
 
 type testSession struct {
@@ -178,6 +180,14 @@ func gzipped(t *testing.T, data []byte) []byte {
 }
 
 func adminToken(t *testing.T) string {
+	t.Helper()
+	if cachedAdminToken == "" {
+		cachedAdminToken = login(t)
+	}
+	return cachedAdminToken
+}
+
+func login(t *testing.T) string {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"username": os.Getenv("ADMIN_USERNAME"), "password": os.Getenv("ADMIN_PASSWORD")})
 	status, data := request(t, http.MethodPost, "/api/v1/admin/login", "", body, nil)

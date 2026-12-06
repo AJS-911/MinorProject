@@ -12,7 +12,7 @@ func TestAdminLogin(t *testing.T) {
 		t.Fatalf("wrong password: status %d, want 401", status)
 	}
 
-	if adminToken(t) == "" {
+	if login(t) == "" {
 		t.Fatal("expected a token for the correct credentials")
 	}
 }
