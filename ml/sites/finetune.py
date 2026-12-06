@@ -120,7 +120,7 @@ def scarcity_curve(features, labels, groups, splits):
     return curve
 
 
-def export(model, platt, thresholds, comparison, dataset, splits, site_id, training_rows):
+def export(model, selected, platt, thresholds, comparison, deployed, dataset, splits, site_id, training_rows):
     trained_at = datetime.now(timezone.utc)
     onnx_model = convert_model(model, len(FEATURE_NAMES))
     onnx_bytes = onnx_model.SerializeToString()
@@ -132,19 +132,20 @@ def export(model, platt, thresholds, comparison, dataset, splits, site_id, train
     if difference >= MAX_ALLOWED_DIFFERENCE:
         raise SystemExit(f"ONNX output differs from the Python model by {difference:.6f}")
 
+    finetuned = selected == "finetuned"
     metadata = {
-        "version": f"{site_id}-xgb-ft-{trained_at:%Y%m%d-%H%M}",
-        "algorithm": "xgboost_finetuned",
+        "version": f"{site_id}-xgb-{'ft' if finetuned else 'site'}-{trained_at:%Y%m%d-%H%M}",
+        "algorithm": "xgboost_finetuned" if finetuned else "xgboost_site_only",
         "feature_names": FEATURE_NAMES,
         "input_name": session.get_inputs()[0].name,
         "output_name": output_name,
         "trained_at": trained_at.isoformat(timespec="seconds"),
         "training_rows": training_rows,
-        "metrics": comparison["finetuned_calibrated"]["test"],
+        "metrics": comparison[deployed]["test"],
         "candidates": comparison,
         "feature_importance": feature_importance(model, FEATURE_NAMES),
         "site_id": site_id,
-        "base_version": "rees46-xgboost",
+        "base_version": "rees46-xgboost" if finetuned else "",
         "calibration": platt,
         "thresholds": thresholds,
         "onnx_max_difference": difference,
@@ -207,22 +208,30 @@ def main():
           f"abandon rate {labels.mean():.3f}")
 
     base = base_model()
-    scratch = train_scratch(features[train], labels[train])
-    tuned = fine_tune(features[train], labels[train], features[validation], labels[validation])
-    platt = fit_platt(tuned.predict_proba(features[validation])[:, 1], labels[validation])
+    models = {
+        "scratch": train_scratch(features[train], labels[train]),
+        "finetuned": fine_tune(features[train], labels[train], features[validation], labels[validation]),
+    }
+    comparison = {
+        name: {split: evaluate(labels[splits[split]], model.predict_proba(features[splits[split]])[:, 1], base_rate)
+               for split in ("validation", "test")}
+        for name, model in {"base": base, **models}.items()
+    }
+    selected = max(models, key=lambda name: comparison[name]["validation"]["pr_auc"])
+    model = models[selected]
 
-    candidates = {"base": base, "scratch": scratch, "finetuned": tuned}
-    comparison = {}
-    for name, model in candidates.items():
-        comparison[name] = {split: evaluate(labels[splits[split]], model.predict_proba(features[splits[split]])[:, 1], base_rate)
-                            for split in ("validation", "test")}
-    comparison["finetuned_calibrated"] = {
-        split: evaluate(labels[splits[split]], apply_platt(tuned.predict_proba(features[splits[split]])[:, 1], platt), base_rate)
+    platt = fit_platt(model.predict_proba(features[validation])[:, 1], labels[validation])
+    comparison[f"{selected}_calibrated"] = {
+        split: evaluate(labels[splits[split]], apply_platt(model.predict_proba(features[splits[split]])[:, 1], platt), base_rate)
         for split in ("validation", "test")
     }
+    calibrated = comparison[f"{selected}_calibrated"]["validation"]["brier"] < comparison[selected]["validation"]["brier"]
+    deployed = f"{selected}_calibrated" if calibrated else selected
 
-    calibrated_validation = apply_platt(tuned.predict_proba(features[validation])[:, 1], platt)
-    grid = threshold_grid(scored_rows(dataset, validation, calibrated_validation))
+    validation_scores = model.predict_proba(features[validation])[:, 1]
+    if calibrated:
+        validation_scores = apply_platt(validation_scores, platt)
+    grid = threshold_grid(scored_rows(dataset, validation, validation_scores))
     thresholds = dict(zip(("low", "medium", "high"), max(grid, key=lambda entry: entry["youden_j"])["thresholds"].values()))
 
     report = {
@@ -232,7 +241,9 @@ def main():
         "rows": len(dataset),
         "base_model": BASE_REPORT_FILE.name,
         "comparison": comparison,
-        "calibration": platt,
+        "selected": selected,
+        "deployed": deployed,
+        "calibration": platt if calibrated else None,
         "thresholds": thresholds,
     }
     if not args.skip_curve:
@@ -246,7 +257,8 @@ def main():
             REPORTS_DIR / f"finetune_{args.site}_scarcity.png",
         )
 
-    metadata, onnx_bytes = export(tuned, platt, thresholds, comparison, dataset, splits, args.site, int(len(train)))
+    metadata, onnx_bytes = export(model, selected, platt if calibrated else None, thresholds, comparison, deployed,
+                                  dataset, splits, args.site, int(len(train)))
     report["version"] = metadata["version"]
     write_json(report, REPORTS_DIR / f"finetune_{args.site}.json")
 
@@ -254,7 +266,8 @@ def main():
         metrics = splits_metrics["test"]
         print(f"{name:<22} ROC-AUC {metrics['roc_auc']:.4f}  PR-AUC {metrics['pr_auc']:.4f}  Brier {metrics['brier']:.4f}"
               f"  calibration error {metrics['expected_calibration_error']:.4f}")
-    print(f"Thresholds {thresholds}, calibration {platt}")
+    print(f"Deployed {deployed} (chosen on validation PR-AUC, calibration kept only if it lowers the validation Brier score)")
+    print(f"Thresholds {thresholds}, calibration {platt if calibrated else 'none'}")
     print(f"Saved {metadata['version']} to {SITE_MODELS_DIR.relative_to(SITE_MODELS_DIR.parents[1])}/{args.site}")
 
     if args.register:

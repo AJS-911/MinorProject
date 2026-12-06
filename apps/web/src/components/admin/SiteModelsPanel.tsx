@@ -13,6 +13,11 @@ type SiteModelsPanelProps = {
   onChanged: () => void;
 };
 
+function deployedCandidate(model: ModelVersion) {
+  const family = model.algorithm === "xgboost_finetuned" ? "finetuned" : "scratch";
+  return model.calibration ? `${family}_calibrated` : family;
+}
+
 function status(version: string, serving: ModelServing) {
   if (version === serving.active) return "serving";
   if (version === serving.challenger) return `challenger, ${serving.challenger_percent}% of new sessions`;
@@ -133,7 +138,7 @@ export default function SiteModelsPanel({ siteId, info, onChanged }: SiteModelsP
 
       {siteModels.map((model) => (
         <Panel key={`metrics-${model.version}`} title={`How ${model.version} was chosen (site's own sessions)`}>
-          <ModelMetricsTable candidates={model.metrics.candidates} activeAlgorithm="finetuned_calibrated" />
+          <ModelMetricsTable candidates={model.metrics.candidates} activeAlgorithm={deployedCandidate(model)} />
           {model.calibration && (
             <p className="mt-3 text-xs text-gray-500">
               Platt calibration a = {model.calibration.a.toFixed(3)}, b = {model.calibration.b.toFixed(3)}; base model{" "}
