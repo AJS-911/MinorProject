@@ -13,11 +13,14 @@ REPORT_FILE = REPORTS_DIR / "policy_experiment.json"
 MIN_SHOWN = 30
 CURVE_PARTS = 3
 
-SESSIONS_QUERY = "SELECT session_id, status, started_at FROM sessions WHERE session_id = ANY(%s)"
-FIRST_DECISIONS_QUERY = (
-    "SELECT DISTINCT ON (session_id) session_id, type, segment, eligible, propensity, holdout, shown "
-    "FROM interventions WHERE session_id = ANY(%s) AND segment <> '' "
-    "ORDER BY session_id, created_at"
+SESSIONS_QUERY = (
+    "SELECT s.session_id, s.status, s.started_at, s.is_holdout, "
+    "EXISTS (SELECT 1 FROM interventions i WHERE i.session_id = s.session_id AND i.segment <> '') AS decided "
+    "FROM sessions s WHERE s.session_id = ANY(%s)"
+)
+DECISIONS_QUERY = (
+    "SELECT session_id, created_at, type, segment, eligible, propensity, holdout, shown "
+    "FROM interventions WHERE session_id = ANY(%s) AND segment <> '' ORDER BY created_at"
 )
 
 
@@ -28,28 +31,26 @@ def load_run(log_file):
     session_ids = log["session_id"].tolist()
     with connect() as conn:
         sessions = pd.DataFrame(conn.execute(SESSIONS_QUERY, (session_ids,)).fetchall())
-        decisions = pd.DataFrame(conn.execute(FIRST_DECISIONS_QUERY, (session_ids,)).fetchall())
+        decisions = pd.DataFrame(conn.execute(DECISIONS_QUERY, (session_ids,)).fetchall())
 
-    run = log.merge(sessions, on="session_id")
-    run = run[run["status"].isin(["converted", "abandoned"])].copy()
-    run["converted"] = (run["status"] == "converted").astype(float)
-    run = run.merge(decisions, on="session_id", how="left").sort_values("started_at").reset_index(drop=True)
-    run["decided"] = run["type"].notna()
-    return run
-
-
-def shown_treated(run):
-    decided = run[run["decided"]]
-    return decided[~decided["holdout"].astype(bool) & decided["shown"].astype(bool)].copy()
+    sessions = log.merge(sessions, on="session_id")
+    sessions = sessions[sessions["status"].isin(["converted", "abandoned"])].copy()
+    sessions["converted"] = (sessions["status"] == "converted").astype(float)
+    decisions = decisions.merge(sessions[["session_id", "converted"]], on="session_id")
+    return sessions.sort_values("started_at").reset_index(drop=True), decisions.reset_index(drop=True)
 
 
-def online_result(run):
-    decided = run[run["decided"]].copy()
-    decided["group"] = decided["holdout"].astype(bool).map({True: "holdout", False: "treated"})
+def shown_treated(decisions):
+    return decisions[~decisions["holdout"].astype(bool) & decisions["shown"].astype(bool)].copy()
+
+
+def online_result(sessions):
+    decided = sessions[sessions["decided"]].copy()
+    decided["group"] = decided["is_holdout"].astype(bool).map({True: "holdout", False: "treated"})
     result = {
-        "finished_sessions": len(run),
+        "finished_sessions": len(sessions),
         "sessions_with_decision": len(decided),
-        "conversion_all_sessions": round(float(run["converted"].mean()), 4),
+        "conversion_all_sessions": round(float(sessions["converted"].mean()), 4),
     }
     groups = {name: proportion(group) for name, group in decided.groupby("group")}
     result.update(groups)
@@ -58,10 +59,9 @@ def online_result(run):
     return result
 
 
-def uplift_table(run):
-    decided = run[run["decided"]]
+def uplift_table(decisions):
     rows = []
-    for segment, group in decided.groupby("segment"):
+    for segment, group in decisions.groupby("segment"):
         holdout = group[group["holdout"].astype(bool)]
         base = float(holdout["converted"].mean()) if len(holdout) else None
         for action, treated in shown_treated(group).groupby("type"):
@@ -81,9 +81,9 @@ def uplift_table(run):
     return rows
 
 
-def best_actions(run):
+def best_actions(decisions):
     best = {}
-    for segment, group in shown_treated(run).groupby("segment"):
+    for segment, group in shown_treated(decisions).groupby("segment"):
         rates = group.groupby("type")["converted"].agg(["mean", "size"])
         rates = rates[rates["size"] >= MIN_SHOWN]
         if len(rates) >= 2:
@@ -100,8 +100,8 @@ def best_action_share(part, best):
     return round(sum(chosen) / len(chosen), 3)
 
 
-def learning_curve(run, best):
-    treated = shown_treated(run)
+def learning_curve(decisions, best):
+    treated = shown_treated(decisions)
     size = len(treated) // CURVE_PARTS
     parts = [treated.iloc[number * size:(number + 1) * size] for number in range(CURVE_PARTS)]
     curve = {
@@ -172,9 +172,9 @@ def cross_fitted(rows, make_policy):
     return {key: round(sum(result[key] for result in results) / 2, 4) for key in results[0]}
 
 
-def off_policy(random_run, bandit_run):
-    logged = shown_treated(random_run)
-    bandit_estimates = action_estimates(shown_treated(bandit_run))
+def off_policy(random_decisions, bandit_decisions):
+    logged = shown_treated(random_decisions)
+    bandit_estimates = action_estimates(shown_treated(bandit_decisions))
     return {
         "logged_rows": len(logged),
         "observed_random_policy": round(float(logged["converted"].mean()), 4),
@@ -189,7 +189,8 @@ def print_report(report):
     print("Online results (sessions with a decision)")
     for name, result in report["runs"].items():
         treated, holdout = result.get("treated", {}), result.get("holdout", {})
-        line = f"  {name:<7} treated {treated.get('conversion_rate')} (n={treated.get('sessions')})"
+        line = f"  {name:<7} after a shown decision {result['conversion_after_shown_decision']} (n={result['shown_decisions']}); "
+        line += f"sessions: treated {treated.get('conversion_rate')} (n={treated.get('sessions')})"
         line += f", holdout {holdout.get('conversion_rate')} (n={holdout.get('sessions')})"
         if "treated_vs_holdout" in result:
             difference = result["treated_vs_holdout"]
@@ -218,11 +219,14 @@ def main():
     args = parser.parse_args()
 
     runs = {"random": load_run(args.random_log), "bandit": load_run(args.bandit_log), "rules": load_run(args.rules_log)}
+    decisions = {name: run[1] for name, run in runs.items()}
     report = {
-        "runs": {name: online_result(run) for name, run in runs.items()},
-        "uplift_random_run": uplift_table(runs["random"]),
-        "bandit_learning": learning_curve(runs["bandit"], best_actions(runs["random"])),
-        "off_policy": off_policy(runs["random"], runs["bandit"]),
+        "runs": {name: {**online_result(run[0]), "shown_decisions": len(shown_treated(run[1])),
+                        "conversion_after_shown_decision": round(float(shown_treated(run[1])["converted"].mean()), 4)}
+                 for name, run in runs.items()},
+        "uplift_random_run": uplift_table(decisions["random"]),
+        "bandit_learning": learning_curve(decisions["bandit"], best_actions(decisions["random"])),
+        "off_policy": off_policy(decisions["random"], decisions["bandit"]),
     }
     write_json(report, REPORT_FILE)
     print_report(report)
