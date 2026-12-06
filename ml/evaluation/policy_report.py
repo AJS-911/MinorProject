@@ -178,7 +178,6 @@ def off_policy(random_decisions, bandit_decisions):
     return {
         "logged_rows": len(logged),
         "observed_random_policy": round(float(logged["converted"].mean()), 4),
-        "random_policy": cross_fitted(logged, lambda train: lambda row: row["type"]),
         "rules_policy": cross_fitted(logged, lambda train: rules_policy),
         "greedy_from_random_logs": cross_fitted(logged, lambda train: greedy_policy(action_estimates(train))),
         "greedy_from_bandit_run": cross_fitted(logged, lambda train: greedy_policy(bandit_estimates)),
