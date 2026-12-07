@@ -6,7 +6,7 @@ import type { StoredSession } from "./types";
 const SESSION_KEY = "mira_session";
 const MIN_REMAINING_MS = 60_000;
 
-export type ActiveSession = {
+type ActiveSession = {
   sessionId: string;
   token: string;
   isNew: boolean;

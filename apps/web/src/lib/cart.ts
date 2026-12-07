@@ -43,7 +43,7 @@ export function maxQuantityFor(stock: number): number {
   return Math.min(stock, MAX_QUANTITY);
 }
 
-export function cartTotals(items: CartItem[]) {
+function cartTotals(items: CartItem[]) {
   return {
     itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
     cartValue: items.reduce((sum, item) => sum + item.price * item.quantity, 0),

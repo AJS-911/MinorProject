@@ -24,7 +24,7 @@ export function saveAdminToken(login: AdminLogin) {
   notifyListeners();
 }
 
-export function getAdminToken(): AdminLogin | null {
+function getAdminToken(): AdminLogin | null {
   try {
     const saved = localStorage.getItem(TOKEN_KEY);
     const login = saved ? (JSON.parse(saved) as AdminLogin) : null;

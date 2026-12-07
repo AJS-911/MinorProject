@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Intervention } from "./mira/types";
 
-export type ChatState = {
+type ChatState = {
   open: boolean;
   invitation: Intervention | null;
 };

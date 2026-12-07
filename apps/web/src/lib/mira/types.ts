@@ -17,7 +17,7 @@ export type MiraEventType =
   | "INTERVENTION_DISMISSED"
   | "EXIT_INTENT";
 
-export type EventMetadata = Record<string, string | number | boolean>;
+type EventMetadata = Record<string, string | number | boolean>;
 
 export type TrackFields = {
   page?: string;
@@ -32,7 +32,7 @@ export type MiraEvent = TrackFields & {
   timestamp: string;
 };
 
-export type InterventionType =
+type InterventionType =
   | "HELP_CHAT"
   | "COUPON"
   | "SAVE_CART"

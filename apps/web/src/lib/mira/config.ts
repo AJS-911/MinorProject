@@ -1,4 +1,4 @@
-export type MiraConfig = {
+type MiraConfig = {
   apiUrl: string;
   siteKey: string;
   idleSeconds: number;

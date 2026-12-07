@@ -63,7 +63,7 @@ export type MetricsSummary = {
   nats_pending: number;
 };
 
-export type SessionStatus = "active" | "converted" | "abandoned";
+type SessionStatus = "active" | "converted" | "abandoned";
 
 export type SessionListItem = {
   session_id: string;
@@ -191,7 +191,7 @@ export type ModelServing = {
   challenger_percent: number;
 };
 
-export type ModelRollout = {
+type ModelRollout = {
   model: string;
   sessions: number;
   converted: number;
@@ -264,7 +264,7 @@ export type SegmentBaseline = {
   converted: number;
 };
 
-export type ComparedAction = {
+type ComparedAction = {
   type: string;
   decisions: number;
   rate: number;
