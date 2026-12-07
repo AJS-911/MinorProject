@@ -225,6 +225,7 @@ uploads, so no cloud file storage is needed.
 | `python-dotenv` | loading `ml/.env` |
 | `requests` | the simulator sends HTTP requests to the API |
 | `scikit-learn` | Logistic Regression, Random Forest, data splits and metrics |
+| `scipy` | significance tests (binomial, Fisher's exact, normal) in the policy and simulation reports |
 | `xgboost` | the XGBoost model |
 | `joblib` | saving the best model between training and export |
 | `onnx`, `skl2onnx`, `onnxmltools` | converting models to ONNX |
