@@ -35,15 +35,7 @@ func (s *Service) decideIntervention(ctx context.Context, state *sessions.State,
 	if !ok {
 		return nil
 	}
-	cfg := s.policy
-	if thresholds := s.models.For(state.AssignedModel).Thresholds(); thresholds != nil && !prediction.UsedFallback {
-		cfg.LowThreshold, cfg.MediumThreshold, cfg.HighThreshold = thresholds.Low, thresholds.Medium, thresholds.High
-	}
-	if site.Settings.DemoMode {
-		cfg = policy.DemoConfig()
-	}
-
-	priority, reason, ok := policy.Screen(state, prediction, trigger, cfg)
+	priority, reason, ok := policy.Screen(state, prediction, trigger, s.policyConfig(site, state, prediction))
 	if !ok {
 		return nil
 	}
@@ -75,27 +67,7 @@ func (s *Service) decideIntervention(ctx context.Context, state *sessions.State,
 	metrics.Interventions.Add(1)
 	state.RecordIntervention(decision.Type)
 	channel := site.Settings.Channel(decision.Type)
-
-	messaging.Publish(s.nats, messaging.SubjectInterventions, messaging.Intervention{
-		Kind:           messaging.InterventionCreated,
-		InterventionID: interventionID,
-		SessionID:      state.SessionID,
-		SiteID:         state.SiteID,
-		At:             now,
-		Type:           decision.Type,
-		Priority:       decision.Priority,
-		Reason:         decision.Reason,
-		RiskScore:      prediction.Score,
-		ModelVersion:   prediction.ModelVersion,
-		Holdout:        state.IsHoldout,
-		TriggerEvent:   trigger,
-		Eligible:       decision.Eligible,
-		Propensity:     decision.Propensity,
-		Selection:      decision.Selection,
-		Segment:        decision.Segment,
-		Channel:        channel,
-		CartValue:      state.CartValue,
-	})
+	s.publishDecision(interventionID, input, decision, channel, now)
 
 	if state.IsHoldout || decision.Type == events.InterventionNone {
 		return nil
@@ -113,6 +85,40 @@ func (s *Service) decideIntervention(ctx context.Context, state *sessions.State,
 		Products:       products,
 		Coupon:         coupon,
 	}
+}
+
+func (s *Service) policyConfig(site sites.Site, state *sessions.State, prediction inference.Prediction) policy.Config {
+	if site.Settings.DemoMode {
+		return policy.DemoConfig()
+	}
+	cfg := s.policy
+	if thresholds := s.models.For(state.AssignedModel).Thresholds(); thresholds != nil && !prediction.UsedFallback {
+		cfg.LowThreshold, cfg.MediumThreshold, cfg.HighThreshold = thresholds.Low, thresholds.Medium, thresholds.High
+	}
+	return cfg
+}
+
+func (s *Service) publishDecision(interventionID string, input policy.Input, decision policy.Decision, channel string, now time.Time) {
+	messaging.Publish(s.nats, messaging.SubjectInterventions, messaging.Intervention{
+		Kind:           messaging.InterventionCreated,
+		InterventionID: interventionID,
+		SessionID:      input.State.SessionID,
+		SiteID:         input.State.SiteID,
+		At:             now,
+		Type:           decision.Type,
+		Priority:       decision.Priority,
+		Reason:         decision.Reason,
+		RiskScore:      input.Prediction.Score,
+		ModelVersion:   input.Prediction.ModelVersion,
+		Holdout:        input.State.IsHoldout,
+		TriggerEvent:   input.Trigger,
+		Eligible:       decision.Eligible,
+		Propensity:     decision.Propensity,
+		Selection:      decision.Selection,
+		Segment:        decision.Segment,
+		Channel:        channel,
+		CartValue:      input.State.CartValue,
+	})
 }
 
 func (s *Service) facts(ctx context.Context, site sites.Site, state *sessions.State, now time.Time) policy.Facts {
