@@ -28,6 +28,11 @@ type SiteSettingsFormProps = {
   onSaved: () => void;
 };
 
+type SectionProps = {
+  settings: SiteSettings;
+  update: (changes: Partial<SiteSettings>) => void;
+};
+
 function toggle(list: string[], value: string, on: boolean) {
   return on ? [...list.filter((item) => item !== value), value] : list.filter((item) => item !== value);
 }
@@ -86,120 +91,11 @@ export default function SiteSettingsForm({ site, catalog, onSaved }: SiteSetting
         </label>
       </Section>
 
-      <Section
-        title="How MIRA chooses"
-        hint="Demo mode uses lower risk bands (0.30 / 0.45 / 0.60), needs 3 events, waits 20 s between interventions and has no holdout. Use it only for live demos."
-      >
-        <label className="flex items-center gap-3 text-sm">
-          <input type="checkbox" checked={settings.demo_mode} onChange={(event) => update({ demo_mode: event.target.checked })} />
-          <span className="font-medium">Demo mode</span>
-        </label>
-        <div className="grid gap-3 md:grid-cols-3">
-          {selections.map((option) => (
-            <label
-              key={option.value}
-              className={`cursor-pointer rounded-lg border p-3 text-sm ${settings.selection === option.value ? "border-indigo-500 bg-indigo-50" : "border-gray-200"}`}
-            >
-              <input
-                type="radio"
-                name="selection"
-                className="mr-2"
-                checked={settings.selection === option.value}
-                onChange={() => update({ selection: option.value })}
-              />
-              <span className="font-medium">{option.label}</span>
-              <span className="mt-1 block text-gray-500">{option.description}</span>
-            </label>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="Actions" hint="Switch actions on or off. If your page shows an action itself, MIRA sends it to your page through the SDK instead of the popup.">
-        <table className="w-full text-left text-sm">
-          <thead className="text-gray-500">
-            <tr>
-              <th className="py-2 pr-4 font-medium">On</th>
-              <th className="py-2 pr-4 font-medium">Action</th>
-              <th className="py-2 pr-4 font-medium">From risk</th>
-              <th className="py-2 pr-4 font-medium">Shown by your page</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {catalog.map((entry) => (
-              <tr key={entry.type} className="align-top">
-                <td className="py-2 pr-4">
-                  <input
-                    type="checkbox"
-                    aria-label={`Enable ${entry.type}`}
-                    checked={settings.actions[entry.type] ?? false}
-                    onChange={(event) => update({ actions: { ...settings.actions, [entry.type]: event.target.checked } })}
-                  />
-                </td>
-                <td className="py-2 pr-4">
-                  <span className="font-medium">{actionDetails[entry.type]?.label ?? entry.type}</span>
-                  <span className="block text-gray-500">{actionDetails[entry.type]?.description}</span>
-                </td>
-                <td className="py-2 pr-4">{entry.minimum_priority}</td>
-                <td className="py-2 pr-4">
-                  {entry.type !== NO_ACTION && (
-                    <input
-                      type="checkbox"
-                      aria-label={`${entry.type} is shown by the page`}
-                      checked={settings.host_actions.includes(entry.type)}
-                      onChange={(event) => update({ host_actions: toggle(settings.host_actions, entry.type, event.target.checked) })}
-                    />
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
-
-      <Section title="Offers" hint="Coupons are single use, one per shopper per week, and stop when the daily budget is used up.">
-        <div className="grid gap-4 md:grid-cols-5">
-          <NumberField label="Discount %" value={settings.coupon.percent} min={1} max={50} onChange={(percent) => update({ coupon: { ...settings.coupon, percent } })} />
-          <NumberField label="Minimum cart (₹)" value={settings.coupon.min_cart} onChange={(min_cart) => update({ coupon: { ...settings.coupon, min_cart } })} />
-          <NumberField label="Maximum discount (₹)" value={settings.coupon.max_discount} min={1} onChange={(max_discount) => update({ coupon: { ...settings.coupon, max_discount } })} />
-          <NumberField label="Daily budget (₹)" value={settings.coupon.daily_budget} onChange={(daily_budget) => update({ coupon: { ...settings.coupon, daily_budget } })} />
-          <NumberField label="Valid for (minutes)" value={settings.coupon.valid_minutes} min={5} max={1440} onChange={(valid_minutes) => update({ coupon: { ...settings.coupon, valid_minutes } })} />
-        </div>
-        <div className="grid gap-4 md:grid-cols-[12rem_1fr]">
-          <NumberField label="EMI from cart (₹)" value={settings.pay_later.min_cart} onChange={(min_cart) => update({ pay_later: { ...settings.pay_later, min_cart } })} />
-          <TextField label="EMI message" value={settings.pay_later.message} maxLength={120} onChange={(text) => update({ pay_later: { ...settings.pay_later, message: text } })} />
-        </div>
-        <TextField
-          label={isDemo ? "Trust message (empty uses the store's own payment and returns policy)" : "Trust message (payment, returns, guarantees)"}
-          value={settings.trust_message}
-          maxLength={160}
-          onChange={(trust_message) => update({ trust_message })}
-        />
-      </Section>
-
-      <Section title="Links" hint="Where the buttons in MIRA's popup lead. {id} and {ids} are replaced with product ids.">
-        <div className="grid gap-4 md:grid-cols-2">
-          <TextField label="Cart" value={settings.links.cart} onChange={(cart) => update({ links: { ...settings.links, cart } })} />
-          <TextField label="Checkout" value={settings.links.checkout} onChange={(checkout) => update({ links: { ...settings.links, checkout } })} />
-          <TextField label="Product page" value={settings.links.product} placeholder="/product/{id}" onChange={(product) => update({ links: { ...settings.links, product } })} />
-          <TextField label="Compare page" value={settings.links.compare} placeholder="/compare?ids={ids}" onChange={(compare) => update({ links: { ...settings.links, compare } })} />
-        </div>
-      </Section>
-
-      <Section title="Webhooks" hint="MIRA posts signed JSON to your backend, for example to send a recovery email or alert a live agent.">
-        <TextField label="Webhook URL" value={webhookUrl} placeholder="https://shop.example.com/hooks/mira" onChange={setWebhookUrl} />
-        <div className="flex flex-wrap gap-4 text-sm">
-          {webhookEvents.map((event) => (
-            <label key={event.value} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={settings.webhook_events.includes(event.value)}
-                onChange={(change) => update({ webhook_events: toggle(settings.webhook_events, event.value, change.target.checked) })}
-              />
-              {event.label} <span className="font-mono text-xs text-gray-400">{event.value}</span>
-            </label>
-          ))}
-        </div>
-      </Section>
+      <SelectionSection settings={settings} update={update} />
+      <ActionsSection settings={settings} update={update} catalog={catalog} />
+      <OffersSection settings={settings} update={update} isDemo={isDemo} />
+      <LinksSection settings={settings} update={update} />
+      <WebhooksSection settings={settings} update={update} webhookUrl={webhookUrl} onWebhookUrlChange={setWebhookUrl} />
 
       <div className="flex items-center gap-4">
         <button
@@ -219,5 +115,145 @@ export default function SiteSettingsForm({ site, catalog, onSaved }: SiteSetting
         </ul>
       )}
     </div>
+  );
+}
+
+function SelectionSection({ settings, update }: SectionProps) {
+  return (
+    <Section
+      title="How MIRA chooses"
+      hint="Demo mode uses lower risk bands (0.30 / 0.45 / 0.60), needs 3 events, waits 20 s between interventions and has no holdout. Use it only for live demos."
+    >
+      <label className="flex items-center gap-3 text-sm">
+        <input type="checkbox" checked={settings.demo_mode} onChange={(event) => update({ demo_mode: event.target.checked })} />
+        <span className="font-medium">Demo mode</span>
+      </label>
+      <div className="grid gap-3 md:grid-cols-3">
+        {selections.map((option) => (
+          <label
+            key={option.value}
+            className={`cursor-pointer rounded-lg border p-3 text-sm ${settings.selection === option.value ? "border-indigo-500 bg-indigo-50" : "border-gray-200"}`}
+          >
+            <input
+              type="radio"
+              name="selection"
+              className="mr-2"
+              checked={settings.selection === option.value}
+              onChange={() => update({ selection: option.value })}
+            />
+            <span className="font-medium">{option.label}</span>
+            <span className="mt-1 block text-gray-500">{option.description}</span>
+          </label>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+function ActionsSection({ settings, update, catalog }: SectionProps & { catalog: CatalogEntry[] }) {
+  return (
+    <Section title="Actions" hint="Switch actions on or off. If your page shows an action itself, MIRA sends it to your page through the SDK instead of the popup.">
+      <table className="w-full text-left text-sm">
+        <thead className="text-gray-500">
+          <tr>
+            <th className="py-2 pr-4 font-medium">On</th>
+            <th className="py-2 pr-4 font-medium">Action</th>
+            <th className="py-2 pr-4 font-medium">From risk</th>
+            <th className="py-2 pr-4 font-medium">Shown by your page</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {catalog.map((entry) => (
+            <tr key={entry.type} className="align-top">
+              <td className="py-2 pr-4">
+                <input
+                  type="checkbox"
+                  aria-label={`Enable ${entry.type}`}
+                  checked={settings.actions[entry.type] ?? false}
+                  onChange={(event) => update({ actions: { ...settings.actions, [entry.type]: event.target.checked } })}
+                />
+              </td>
+              <td className="py-2 pr-4">
+                <span className="font-medium">{actionDetails[entry.type]?.label ?? entry.type}</span>
+                <span className="block text-gray-500">{actionDetails[entry.type]?.description}</span>
+              </td>
+              <td className="py-2 pr-4">{entry.minimum_priority}</td>
+              <td className="py-2 pr-4">
+                {entry.type !== NO_ACTION && (
+                  <input
+                    type="checkbox"
+                    aria-label={`${entry.type} is shown by the page`}
+                    checked={settings.host_actions.includes(entry.type)}
+                    onChange={(event) => update({ host_actions: toggle(settings.host_actions, entry.type, event.target.checked) })}
+                  />
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
+  );
+}
+
+function OffersSection({ settings, update, isDemo }: SectionProps & { isDemo: boolean }) {
+  return (
+    <Section title="Offers" hint="Coupons are single use, one per shopper per week, and stop when the daily budget is used up.">
+      <div className="grid gap-4 md:grid-cols-5">
+        <NumberField label="Discount %" value={settings.coupon.percent} min={1} max={50} onChange={(percent) => update({ coupon: { ...settings.coupon, percent } })} />
+        <NumberField label="Minimum cart (₹)" value={settings.coupon.min_cart} onChange={(min_cart) => update({ coupon: { ...settings.coupon, min_cart } })} />
+        <NumberField label="Maximum discount (₹)" value={settings.coupon.max_discount} min={1} onChange={(max_discount) => update({ coupon: { ...settings.coupon, max_discount } })} />
+        <NumberField label="Daily budget (₹)" value={settings.coupon.daily_budget} onChange={(daily_budget) => update({ coupon: { ...settings.coupon, daily_budget } })} />
+        <NumberField label="Valid for (minutes)" value={settings.coupon.valid_minutes} min={5} max={1440} onChange={(valid_minutes) => update({ coupon: { ...settings.coupon, valid_minutes } })} />
+      </div>
+      <div className="grid gap-4 md:grid-cols-[12rem_1fr]">
+        <NumberField label="EMI from cart (₹)" value={settings.pay_later.min_cart} onChange={(min_cart) => update({ pay_later: { ...settings.pay_later, min_cart } })} />
+        <TextField label="EMI message" value={settings.pay_later.message} maxLength={120} onChange={(text) => update({ pay_later: { ...settings.pay_later, message: text } })} />
+      </div>
+      <TextField
+        label={isDemo ? "Trust message (empty uses the store's own payment and returns policy)" : "Trust message (payment, returns, guarantees)"}
+        value={settings.trust_message}
+        maxLength={160}
+        onChange={(trust_message) => update({ trust_message })}
+      />
+    </Section>
+  );
+}
+
+function LinksSection({ settings, update }: SectionProps) {
+  return (
+    <Section title="Links" hint="Where the buttons in MIRA's popup lead. {id} and {ids} are replaced with product ids.">
+      <div className="grid gap-4 md:grid-cols-2">
+        <TextField label="Cart" value={settings.links.cart} onChange={(cart) => update({ links: { ...settings.links, cart } })} />
+        <TextField label="Checkout" value={settings.links.checkout} onChange={(checkout) => update({ links: { ...settings.links, checkout } })} />
+        <TextField label="Product page" value={settings.links.product} placeholder="/product/{id}" onChange={(product) => update({ links: { ...settings.links, product } })} />
+        <TextField label="Compare page" value={settings.links.compare} placeholder="/compare?ids={ids}" onChange={(compare) => update({ links: { ...settings.links, compare } })} />
+      </div>
+    </Section>
+  );
+}
+
+type WebhooksSectionProps = SectionProps & {
+  webhookUrl: string;
+  onWebhookUrlChange: (url: string) => void;
+};
+
+function WebhooksSection({ settings, update, webhookUrl, onWebhookUrlChange }: WebhooksSectionProps) {
+  return (
+    <Section title="Webhooks" hint="MIRA posts signed JSON to your backend, for example to send a recovery email or alert a live agent.">
+      <TextField label="Webhook URL" value={webhookUrl} placeholder="https://shop.example.com/hooks/mira" onChange={onWebhookUrlChange} />
+      <div className="flex flex-wrap gap-4 text-sm">
+        {webhookEvents.map((event) => (
+          <label key={event.value} className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={settings.webhook_events.includes(event.value)}
+              onChange={(change) => update({ webhook_events: toggle(settings.webhook_events, event.value, change.target.checked) })}
+            />
+            {event.label} <span className="font-mono text-xs text-gray-400">{event.value}</span>
+          </label>
+        ))}
+      </div>
+    </Section>
   );
 }
