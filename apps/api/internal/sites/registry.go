@@ -2,9 +2,7 @@ package sites
 
 import (
 	"context"
-	"log/slog"
 	"sync"
-	"time"
 )
 
 type Registry struct {
@@ -36,22 +34,6 @@ func (r *Registry) Refresh(ctx context.Context) error {
 	r.list, r.byID, r.byKey = list, byID, byKey
 	r.mu.Unlock()
 	return nil
-}
-
-func (r *Registry) Run(ctx context.Context) {
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := r.Refresh(ctx); err != nil {
-				slog.Warn("could not refresh sites", "error", err)
-			}
-		}
-	}
 }
 
 func (r *Registry) Get(siteID string) (Site, bool) {

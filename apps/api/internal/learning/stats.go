@@ -2,7 +2,6 @@ package learning
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 	"time"
 
@@ -124,22 +123,6 @@ func (s *Stats) Refresh(ctx context.Context) error {
 	s.comparisons = comparisons
 	s.mu.Unlock()
 	return nil
-}
-
-func (s *Stats) Run(ctx context.Context) {
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := s.Refresh(ctx); err != nil {
-				slog.Warn("could not refresh intervention outcomes", "error", err)
-			}
-		}
-	}
 }
 
 func (s *Stats) Comparisons(siteID string) policy.Comparisons {

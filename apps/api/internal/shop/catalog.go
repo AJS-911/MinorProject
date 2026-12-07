@@ -2,7 +2,6 @@ package shop
 
 import (
 	"context"
-	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -41,22 +40,6 @@ func (c *Catalog) Refresh(ctx context.Context) error {
 	c.products, c.carts = products, carts
 	c.mu.Unlock()
 	return nil
-}
-
-func (c *Catalog) Run(ctx context.Context) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := c.Refresh(ctx); err != nil {
-				slog.Warn("could not refresh the product catalog", "error", err)
-			}
-		}
-	}
 }
 
 func (c *Catalog) Product(siteID, productID string) (Product, bool) {

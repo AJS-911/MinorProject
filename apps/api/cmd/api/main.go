@@ -76,10 +76,9 @@ func run() error {
 		return fmt.Errorf("prepare the demo site: %w", err)
 	}
 	siteRegistry := sites.NewRegistry(siteRepo)
-	if err := siteRegistry.Refresh(ctx); err != nil {
-		return fmt.Errorf("load sites: %w", err)
+	if err := loadAndRefresh(ctx, "sites", 30*time.Second, siteRegistry.Refresh); err != nil {
+		return err
 	}
-	go siteRegistry.Run(ctx)
 
 	outbox := webhooks.NewOutbox(db, siteRegistry)
 	go outbox.Run(ctx)
@@ -90,16 +89,14 @@ func run() error {
 
 	shopRepo := shop.NewRepository(db)
 	catalog := shop.NewCatalog(shopRepo)
-	if err := catalog.Refresh(ctx); err != nil {
-		return fmt.Errorf("load the product catalog: %w", err)
+	if err := loadAndRefresh(ctx, "the product catalog", time.Minute, catalog.Refresh); err != nil {
+		return err
 	}
-	go catalog.Run(ctx)
 
 	learningStats := learning.NewStats(db, cfg.LearningDelay)
-	if err := learningStats.Refresh(ctx); err != nil {
-		return fmt.Errorf("load intervention outcomes: %w", err)
+	if err := loadAndRefresh(ctx, "intervention outcomes", 30*time.Second, learningStats.Refresh); err != nil {
+		return err
 	}
-	go learningStats.Run(ctx)
 
 	predictor := inference.NewPredictor(cfg.OnnxRuntimeLibPath, cfg.ModelPath, cfg.ModelMetadataPath, cfg.InferenceTimeout)
 	models := inference.NewModels(predictor, cfg.OnnxRuntimeLibPath, cfg.InferenceTimeout)
@@ -129,20 +126,13 @@ func run() error {
 		return shop.Shopper{SiteID: row.SiteID, SessionID: sessionID, AnonymousUserID: row.AnonymousUserID}, err
 	}
 	ingestService := ingest.NewService(ingest.Dependencies{
-		Store:  sessionStore,
-		Repo:   sessionRepo,
-		Valkey: valkey,
-		NATS:   nc,
-		Tokens: tokens,
-		Models: models,
-		Policy: policy.Config{
-			LowThreshold:    cfg.RiskLowThreshold,
-			MediumThreshold: cfg.RiskMediumThreshold,
-			HighThreshold:   cfg.RiskHighThreshold,
-			Cooldown:        cfg.InterventionCooldown,
-			MaxPerSession:   cfg.MaxInterventionsPerSession,
-			MinEvents:       cfg.MinEventsForIntervention,
-		},
+		Store:          sessionStore,
+		Repo:           sessionRepo,
+		Valkey:         valkey,
+		NATS:           nc,
+		Tokens:         tokens,
+		Models:         models,
+		Policy:         interventionPolicy(cfg),
 		HoldoutPercent: cfg.HoldoutPercent,
 		Sites:          siteRegistry,
 		Catalog:        catalog,
@@ -152,16 +142,7 @@ func run() error {
 	})
 
 	adminQueries := admin.NewQueries(db)
-	policySettings := admin.PolicySettings{
-		RiskLowThreshold:           cfg.RiskLowThreshold,
-		RiskMediumThreshold:        cfg.RiskMediumThreshold,
-		RiskHighThreshold:          cfg.RiskHighThreshold,
-		CooldownSeconds:            int(cfg.InterventionCooldown.Seconds()),
-		MaxInterventionsPerSession: cfg.MaxInterventionsPerSession,
-		MinEventsForIntervention:   cfg.MinEventsForIntervention,
-		HoldoutPercent:             cfg.HoldoutPercent,
-		FreeShippingThreshold:      cfg.FreeShippingThreshold,
-	}
+	policySettings := adminPolicySettings(cfg)
 	router, err := server.NewRouter(cfg, valkey, tokens, siteRegistry, server.Handlers{
 		Health:    &server.HealthHandler{DB: db, Valkey: valkey, NATS: nc, Predictor: predictor},
 		Shop:      shop.NewHandler(shopRepo, storeSettings, shopperOf, outbox.Enqueue),
@@ -174,7 +155,55 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
 	}
+	return serve(ctx, cfg, router)
+}
 
+func interventionPolicy(cfg config.Config) policy.Config {
+	return policy.Config{
+		LowThreshold:    cfg.RiskLowThreshold,
+		MediumThreshold: cfg.RiskMediumThreshold,
+		HighThreshold:   cfg.RiskHighThreshold,
+		Cooldown:        cfg.InterventionCooldown,
+		MaxPerSession:   cfg.MaxInterventionsPerSession,
+		MinEvents:       cfg.MinEventsForIntervention,
+	}
+}
+
+func adminPolicySettings(cfg config.Config) admin.PolicySettings {
+	return admin.PolicySettings{
+		RiskLowThreshold:           cfg.RiskLowThreshold,
+		RiskMediumThreshold:        cfg.RiskMediumThreshold,
+		RiskHighThreshold:          cfg.RiskHighThreshold,
+		CooldownSeconds:            int(cfg.InterventionCooldown.Seconds()),
+		MaxInterventionsPerSession: cfg.MaxInterventionsPerSession,
+		MinEventsForIntervention:   cfg.MinEventsForIntervention,
+		HoldoutPercent:             cfg.HoldoutPercent,
+		FreeShippingThreshold:      cfg.FreeShippingThreshold,
+	}
+}
+
+func loadAndRefresh(ctx context.Context, name string, every time.Duration, refresh func(context.Context) error) error {
+	if err := refresh(ctx); err != nil {
+		return fmt.Errorf("load %s: %w", name, err)
+	}
+	go func() {
+		ticker := time.NewTicker(every)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := refresh(ctx); err != nil {
+					slog.Warn("could not refresh "+name, "error", err)
+				}
+			}
+		}
+	}()
+	return nil
+}
+
+func serve(ctx context.Context, cfg config.Config, router http.Handler) error {
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           router,
