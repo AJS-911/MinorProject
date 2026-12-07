@@ -89,6 +89,18 @@ def evaluate(labels, scores, base_rate):
     return {**compute_metrics(labels, scores), **calibration(labels, scores, base_rate)}
 
 
+def model_scores(model, features, platt=None):
+    scores = model.predict_proba(features)[:, 1]
+    return apply_platt(scores, platt) if platt else scores
+
+
+def evaluate_splits(model, features, labels, splits, base_rate, platt=None):
+    return {
+        split: evaluate(labels[splits[split]], model_scores(model, features[splits[split]], platt), base_rate)
+        for split in ("validation", "test")
+    }
+
+
 def subset(index, groups, fraction, seed):
     sessions = np.unique(groups[index])
     rng = np.random.default_rng(seed)
@@ -176,7 +188,7 @@ def register(api_url, metadata, onnx_bytes, activate):
         print(f"{metadata['version']} now serves site {metadata['site_id']}")
 
 
-def main():
+def parse_args():
     parser = argparse.ArgumentParser(description="Fine-tune the REES46 base model on one site's own sessions")
     parser.add_argument("--site", required=True)
     parser.add_argument("--source", choices=["mira", "ga4", "segment"], default="mira")
@@ -186,8 +198,10 @@ def main():
     parser.add_argument("--register", action="store_true", help="upload the model to the API")
     parser.add_argument("--activate", action="store_true", help="serve the uploaded model for the site right away")
     parser.add_argument("--api-url", default=API_URL)
-    args = parser.parse_args()
+    return parser.parse_args()
 
+
+def load_dataset(args):
     if not BASE_BOOSTER_FILE.exists():
         raise SystemExit("Base model not found. Run `python -m training.pretrain` first.")
     if args.source == "mira":
@@ -199,40 +213,71 @@ def main():
     dataset = pd.DataFrame(rows, columns=INFO_COLUMNS + FEATURE_NAMES)
     if dataset["session_id"].nunique() < 50:
         raise SystemExit("At least 50 finished sessions are needed to fine-tune a model.")
+    return dataset
 
-    features, labels, groups = model_inputs(dataset)
-    splits = split_by_session(features, labels, groups)
+
+def train_and_compare(features, labels, splits, base_rate):
     train, validation = splits["train"], splits["validation"]
-    base_rate = float(labels[train].mean())
-    print(f"Site {args.site}: {dataset['session_id'].nunique()} sessions, {len(dataset)} rows, "
-          f"abandon rate {labels.mean():.3f}")
-
-    base = base_model()
     models = {
         "scratch": train_scratch(features[train], labels[train]),
         "finetuned": fine_tune(features[train], labels[train], features[validation], labels[validation]),
     }
     comparison = {
-        name: {split: evaluate(labels[splits[split]], model.predict_proba(features[splits[split]])[:, 1], base_rate)
-               for split in ("validation", "test")}
-        for name, model in {"base": base, **models}.items()
+        name: evaluate_splits(model, features, labels, splits, base_rate)
+        for name, model in {"base": base_model(), **models}.items()
     }
     selected = max(models, key=lambda name: comparison[name]["validation"]["pr_auc"])
-    model = models[selected]
+    return models[selected], selected, comparison
 
-    platt = fit_platt(model.predict_proba(features[validation])[:, 1], labels[validation])
-    comparison[f"{selected}_calibrated"] = {
-        split: evaluate(labels[splits[split]], apply_platt(model.predict_proba(features[splits[split]])[:, 1], platt), base_rate)
-        for split in ("validation", "test")
-    }
-    calibrated = comparison[f"{selected}_calibrated"]["validation"]["brier"] < comparison[selected]["validation"]["brier"]
-    deployed = f"{selected}_calibrated" if calibrated else selected
 
-    validation_scores = model.predict_proba(features[validation])[:, 1]
-    if calibrated:
-        validation_scores = apply_platt(validation_scores, platt)
-    grid = threshold_grid(scored_rows(dataset, validation, validation_scores))
-    thresholds = dict(zip(("low", "medium", "high"), max(grid, key=lambda entry: entry["youden_j"])["thresholds"].values()))
+def choose_calibration(model, features, labels, splits, base_rate, uncalibrated):
+    validation = splits["validation"]
+    platt = fit_platt(model_scores(model, features[validation]), labels[validation])
+    calibrated = evaluate_splits(model, features, labels, splits, base_rate, platt)
+    if calibrated["validation"]["brier"] < uncalibrated["validation"]["brier"]:
+        return platt, calibrated
+    return None, calibrated
+
+
+def choose_thresholds(model, platt, dataset, features, validation):
+    scores = model_scores(model, features[validation], platt)
+    best = max(threshold_grid(scored_rows(dataset, validation, scores)), key=lambda entry: entry["youden_j"])
+    return dict(zip(("low", "medium", "high"), best["thresholds"].values()))
+
+
+def plot_scarcity(curve, site_id):
+    plot_curve(
+        {name: ([entry["fraction"] for entry in curve], [entry[f"{key}_pr_auc"] for entry in curve])
+         for name, key in (("trained only on site data", "scratch"), ("REES46 base, fine-tuned", "finetuned"))},
+        ("Share of the site's training sessions", "Test PR-AUC", f"Pretraining and data scarcity ({site_id})"),
+        REPORTS_DIR / f"finetune_{site_id}_scarcity.png",
+    )
+
+
+def print_summary(comparison, deployed, thresholds, platt, version, site_id):
+    for name, splits_metrics in comparison.items():
+        metrics = splits_metrics["test"]
+        print(f"{name:<22} ROC-AUC {metrics['roc_auc']:.4f}  PR-AUC {metrics['pr_auc']:.4f}  Brier {metrics['brier']:.4f}"
+              f"  calibration error {metrics['expected_calibration_error']:.4f}")
+    print(f"Deployed {deployed} (chosen on validation PR-AUC, calibration kept only if it lowers the validation Brier score)")
+    print(f"Thresholds {thresholds}, calibration {platt or 'none'}")
+    print(f"Saved {version} to {SITE_MODELS_DIR.relative_to(SITE_MODELS_DIR.parents[1])}/{site_id}")
+
+
+def main():
+    args = parse_args()
+    dataset = load_dataset(args)
+    features, labels, groups = model_inputs(dataset)
+    splits = split_by_session(features, labels, groups)
+    base_rate = float(labels[splits["train"]].mean())
+    print(f"Site {args.site}: {dataset['session_id'].nunique()} sessions, {len(dataset)} rows, "
+          f"abandon rate {labels.mean():.3f}")
+
+    model, selected, comparison = train_and_compare(features, labels, splits, base_rate)
+    platt, calibrated = choose_calibration(model, features, labels, splits, base_rate, comparison[selected])
+    comparison[f"{selected}_calibrated"] = calibrated
+    deployed = f"{selected}_calibrated" if platt else selected
+    thresholds = choose_thresholds(model, platt, dataset, features, splits["validation"])
 
     report = {
         "site": args.site,
@@ -243,32 +288,19 @@ def main():
         "comparison": comparison,
         "selected": selected,
         "deployed": deployed,
-        "calibration": platt if calibrated else None,
+        "calibration": platt,
         "thresholds": thresholds,
     }
     if not args.skip_curve:
         print("Data-scarcity comparison on the site's test sessions:")
         report["scarcity_curve"] = scarcity_curve(features, labels, groups, splits)
-        curve = report["scarcity_curve"]
-        plot_curve(
-            {name: ([entry["fraction"] for entry in curve], [entry[f"{key}_pr_auc"] for entry in curve])
-             for name, key in (("trained only on site data", "scratch"), ("REES46 base, fine-tuned", "finetuned"))},
-            ("Share of the site's training sessions", "Test PR-AUC", f"Pretraining and data scarcity ({args.site})"),
-            REPORTS_DIR / f"finetune_{args.site}_scarcity.png",
-        )
+        plot_scarcity(report["scarcity_curve"], args.site)
 
-    metadata, onnx_bytes = export(model, selected, platt if calibrated else None, thresholds, comparison, deployed,
-                                  dataset, splits, args.site, int(len(train)))
+    metadata, onnx_bytes = export(model, selected, platt, thresholds, comparison, deployed,
+                                  dataset, splits, args.site, int(len(splits["train"])))
     report["version"] = metadata["version"]
     write_json(report, REPORTS_DIR / f"finetune_{args.site}.json")
-
-    for name, splits_metrics in comparison.items():
-        metrics = splits_metrics["test"]
-        print(f"{name:<22} ROC-AUC {metrics['roc_auc']:.4f}  PR-AUC {metrics['pr_auc']:.4f}  Brier {metrics['brier']:.4f}"
-              f"  calibration error {metrics['expected_calibration_error']:.4f}")
-    print(f"Deployed {deployed} (chosen on validation PR-AUC, calibration kept only if it lowers the validation Brier score)")
-    print(f"Thresholds {thresholds}, calibration {platt if calibrated else 'none'}")
-    print(f"Saved {metadata['version']} to {SITE_MODELS_DIR.relative_to(SITE_MODELS_DIR.parents[1])}/{args.site}")
+    print_summary(comparison, deployed, thresholds, platt, metadata["version"], args.site)
 
     if args.register:
         register(args.api_url, metadata, onnx_bytes, args.activate)
