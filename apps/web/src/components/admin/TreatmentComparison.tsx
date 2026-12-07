@@ -1,4 +1,4 @@
-import { formatPercent } from "@/lib/format";
+import { formatCount, formatPercent } from "@/lib/format";
 import type { GroupConversion } from "@/lib/adminTypes";
 
 const groupLabels = {
@@ -19,7 +19,7 @@ export default function TreatmentComparison({ groups }: { groups: GroupConversio
             <p className="text-sm text-gray-500">{groupLabels[group.group]}</p>
             <p className="mt-1 text-2xl font-semibold">{formatPercent(group.conversion_rate)}</p>
             <p className="text-xs text-gray-400">
-              {group.converted} of {group.sessions} sessions converted
+              {group.converted} of {formatCount(group.sessions, "session")} converted
             </p>
           </div>
         ))}

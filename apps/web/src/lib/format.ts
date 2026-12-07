@@ -37,6 +37,10 @@ export function formatPercent(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
+export function formatCount(count: number, noun: string): string {
+  return `${count} ${count === 1 ? noun : `${noun}s`}`;
+}
+
 export const paymentMethodLabels: Record<PaymentMethod, string> = {
   cod: "Cash on Delivery",
   upi: "UPI (simulated)",

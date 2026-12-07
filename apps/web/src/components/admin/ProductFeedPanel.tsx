@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Section } from "./fields";
 import { adminSend } from "@/lib/adminAuth";
+import { formatCount } from "@/lib/format";
 
 export default function ProductFeedPanel({ siteId }: { siteId: string }) {
   const [feed, setFeed] = useState("");
@@ -12,7 +13,7 @@ export default function ProductFeedPanel({ siteId }: { siteId: string }) {
     try {
       const products = JSON.parse(feed);
       const saved = await adminSend<{ saved: number }>("PUT", `/api/v1/admin/sites/${siteId}/products`, products);
-      setResult(`Saved ${saved.saved} products.`);
+      setResult(`Saved ${formatCount(saved.saved, "product")}.`);
     } catch (err) {
       setResult(err instanceof SyntaxError ? "The feed is not valid JSON." : err instanceof Error ? err.message : "Upload failed");
     }

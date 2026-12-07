@@ -7,6 +7,7 @@ import Loading from "@/components/common/Loading";
 import { adminFetch } from "@/lib/adminAuth";
 import { useAdminSite } from "@/lib/adminSite";
 import type { SessionPage } from "@/lib/adminTypes";
+import { formatCount } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 const PAGE_SIZE = 20;
@@ -74,7 +75,7 @@ export default function AdminSessionsPage() {
         {error && <ErrorMessage message={error} onRetry={reload} />}
         {data && (
           <>
-            <p className="mb-3 text-sm text-gray-500">{data.total} sessions</p>
+            <p className="mb-3 text-sm text-gray-500">{formatCount(data.total, "session")}</p>
             <SessionTable sessions={data.items} />
             <div className="mt-4 flex items-center justify-between text-sm">
               <button
