@@ -13,7 +13,7 @@ import { formatPrice, paymentMethodLabels } from "@/lib/format";
 import { saveLastOrder } from "@/lib/lastOrder";
 import { getMira } from "@/lib/mira/tracker";
 import { cartLines, sessionPost } from "@/lib/storeApi";
-import type { Order, PaymentMethod, StoreSettings } from "@/lib/types";
+import type { CartItem, Order, PaymentMethod, StoreSettings } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
 type AppliedCoupon = {
@@ -68,13 +68,6 @@ function Checkout() {
   if (error) return <ErrorMessage message={error} onRetry={reload} />;
   if (!settings) return null;
 
-  const emiAvailable = cartValue >= settings.emi_min_cart;
-
-  function handleCoupon(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    applyCoupon(couponCode, cartValue);
-  }
-
   function removeCoupon() {
     setCoupon(null);
     setCouponCode("");
@@ -110,80 +103,16 @@ function Checkout() {
       <h1 className="mb-6 text-2xl font-bold">Checkout</h1>
       <div className="grid gap-8 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <section className="rounded-xl border border-gray-200 bg-white p-5">
-            <h2 className="text-lg font-semibold">Review your items</h2>
-            <ul className="mt-3 divide-y divide-gray-100 text-sm">
-              {items.map((item) => (
-                <li key={item.product_id} className="flex justify-between py-2">
-                  <span>
-                    {item.name} × {item.quantity}
-                  </span>
-                  <span>{formatPrice(item.price * item.quantity)}</span>
-                </li>
-              ))}
-            </ul>
-            <DeliveryNote />
-          </section>
-
-          <section className="rounded-xl border border-gray-200 bg-white p-5">
-            <h2 className="text-lg font-semibold">Coupon</h2>
-            {coupon ? (
-              <div className="mt-3 flex items-center justify-between rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
-                <span>
-                  <span className="font-mono font-semibold">{coupon.code}</span> saves you {formatPrice(coupon.discount)}
-                </span>
-                <button onClick={removeCoupon} className="text-sm font-medium text-green-900 hover:underline">
-                  Remove
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleCoupon} className="mt-3 flex gap-2">
-                <input
-                  value={couponCode}
-                  onChange={(event) => setCouponCode(event.target.value)}
-                  maxLength={20}
-                  placeholder="Coupon code"
-                  aria-label="Coupon code"
-                  className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 font-mono text-sm uppercase"
-                />
-                <button
-                  type="submit"
-                  disabled={!couponCode.trim()}
-                  className="rounded-md border border-indigo-600 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 disabled:border-gray-300 disabled:text-gray-400"
-                >
-                  Apply
-                </button>
-              </form>
-            )}
-            {couponError && <p className="mt-2 text-sm text-red-600">{couponError}</p>}
-          </section>
-
-          <section className="rounded-xl border border-gray-200 bg-white p-5">
-            <h2 className="text-lg font-semibold">Payment method</h2>
-            <p className="mt-1 text-sm text-gray-500">This is a demo store, so no real payment is taken.</p>
-            <div className="mt-4 space-y-2">
-              {settings.payment_methods.map((method) => {
-                const disabled = method === "emi" && !emiAvailable;
-                return (
-                  <label
-                    key={method}
-                    className={`flex items-center gap-3 rounded-lg border border-gray-200 p-3 ${disabled ? "text-gray-400" : "cursor-pointer"}`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment"
-                      value={method}
-                      disabled={disabled}
-                      checked={paymentMethod === method}
-                      onChange={() => setPaymentMethod(method)}
-                    />
-                    {paymentMethodLabels[method]}
-                    {disabled && <span className="text-xs">for orders of {formatPrice(settings.emi_min_cart)} or more</span>}
-                  </label>
-                );
-              })}
-            </div>
-          </section>
+          <ReviewItems items={items} />
+          <CouponSection
+            coupon={coupon}
+            code={couponCode}
+            error={couponError}
+            onCodeChange={setCouponCode}
+            onApply={() => applyCoupon(couponCode, cartValue)}
+            onRemove={removeCoupon}
+          />
+          <PaymentMethods settings={settings} cartValue={cartValue} selected={paymentMethod} onSelect={setPaymentMethod} />
         </div>
 
         <OrderSummary subtotal={cartValue} discount={coupon?.discount ?? 0} settings={settings}>
@@ -199,5 +128,115 @@ function Checkout() {
         </OrderSummary>
       </div>
     </div>
+  );
+}
+
+function ReviewItems({ items }: { items: CartItem[] }) {
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-5">
+      <h2 className="text-lg font-semibold">Review your items</h2>
+      <ul className="mt-3 divide-y divide-gray-100 text-sm">
+        {items.map((item) => (
+          <li key={item.product_id} className="flex justify-between py-2">
+            <span>
+              {item.name} × {item.quantity}
+            </span>
+            <span>{formatPrice(item.price * item.quantity)}</span>
+          </li>
+        ))}
+      </ul>
+      <DeliveryNote />
+    </section>
+  );
+}
+
+type CouponSectionProps = {
+  coupon: AppliedCoupon | null;
+  code: string;
+  error: string;
+  onCodeChange: (code: string) => void;
+  onApply: () => void;
+  onRemove: () => void;
+};
+
+function CouponSection({ coupon, code, error, onCodeChange, onApply, onRemove }: CouponSectionProps) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onApply();
+  }
+
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-5">
+      <h2 className="text-lg font-semibold">Coupon</h2>
+      {coupon ? (
+        <div className="mt-3 flex items-center justify-between rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+          <span>
+            <span className="font-mono font-semibold">{coupon.code}</span> saves you {formatPrice(coupon.discount)}
+          </span>
+          <button onClick={onRemove} className="text-sm font-medium text-green-900 hover:underline">
+            Remove
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="mt-3 flex gap-2">
+          <input
+            value={code}
+            onChange={(event) => onCodeChange(event.target.value)}
+            maxLength={20}
+            placeholder="Coupon code"
+            aria-label="Coupon code"
+            className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 font-mono text-sm uppercase"
+          />
+          <button
+            type="submit"
+            disabled={!code.trim()}
+            className="rounded-md border border-indigo-600 px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 disabled:border-gray-300 disabled:text-gray-400"
+          >
+            Apply
+          </button>
+        </form>
+      )}
+      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+    </section>
+  );
+}
+
+type PaymentMethodsProps = {
+  settings: StoreSettings;
+  cartValue: number;
+  selected: PaymentMethod | null;
+  onSelect: (method: PaymentMethod) => void;
+};
+
+function PaymentMethods({ settings, cartValue, selected, onSelect }: PaymentMethodsProps) {
+  const emiAvailable = cartValue >= settings.emi_min_cart;
+
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-5">
+      <h2 className="text-lg font-semibold">Payment method</h2>
+      <p className="mt-1 text-sm text-gray-500">This is a demo store, so no real payment is taken.</p>
+      <div className="mt-4 space-y-2">
+        {settings.payment_methods.map((method) => {
+          const disabled = method === "emi" && !emiAvailable;
+          return (
+            <label
+              key={method}
+              className={`flex items-center gap-3 rounded-lg border border-gray-200 p-3 ${disabled ? "text-gray-400" : "cursor-pointer"}`}
+            >
+              <input
+                type="radio"
+                name="payment"
+                value={method}
+                disabled={disabled}
+                checked={selected === method}
+                onChange={() => onSelect(method)}
+              />
+              {paymentMethodLabels[method]}
+              {disabled && <span className="text-xs">for orders of {formatPrice(settings.emi_min_cart)} or more</span>}
+            </label>
+          );
+        })}
+      </div>
+    </section>
   );
 }
