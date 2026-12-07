@@ -62,7 +62,9 @@ export default function WebhookPanel({ site, onChanged }: { site: Site; onChange
         </div>
       )}
       {notice && <p className="text-sm text-gray-600">{notice}</p>}
-      {deliveries.data && deliveries.data.length > 0 ? (
+      {deliveries.error ? (
+        <p className="text-sm text-red-600">Could not load the deliveries: {deliveries.error}</p>
+      ) : deliveries.data && deliveries.data.length > 0 ? (
         <table className="w-full text-left text-sm">
           <thead className="text-gray-500">
             <tr>
@@ -88,7 +90,7 @@ export default function WebhookPanel({ site, onChanged }: { site: Site; onChange
           </tbody>
         </table>
       ) : (
-        <p className="text-sm text-gray-500">No webhooks sent yet.</p>
+        <p className="text-sm text-gray-500">{deliveries.loading ? "Loading deliveries..." : "No webhooks sent yet."}</p>
       )}
     </Section>
   );
