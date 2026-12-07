@@ -27,4 +27,7 @@ func TestTruncate(t *testing.T) {
 	if truncate("short", 10) != "short" || truncate("abcdefghij", 4) != "abcd" {
 		t.Fatal("truncate is wrong")
 	}
+	if got := truncate("abcé", 4); got != "abc" {
+		t.Fatalf("truncate must not cut a character in half, got %q", got)
+	}
 }
