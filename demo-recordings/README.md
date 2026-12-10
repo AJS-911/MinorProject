@@ -14,7 +14,8 @@ shown without waiting. Every popup in them was chosen live by MIRA's API.
 | [04-browsing-compare.mp4](videos/04-browsing-compare.mp4) | 0:19 | A shopper with an empty cart looks at two products. MIRA offers to compare them (high risk, 0.91) and the comparison page opens. |
 | [05-admin-dashboard.mp4](videos/05-admin-dashboard.mp4) | 0:38 | The admin dashboard: the overview, the list of visits, and the first shopper's visit with its risk over time, its events and both decisions (action, reason, risk score, how it was chosen and what the shopper did), then the demo mode setting. |
 
-The videos are H.264 MP4 files at 1920 × 1080. To play one, download it or open its raw file from GitHub.
+The videos are H.264 MP4 files at 1920 × 1080 that play in any video player or slide deck. To watch one, download it
+from its GitHub page.
 
 ## Screenshots
 
