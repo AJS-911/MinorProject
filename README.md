@@ -12,6 +12,9 @@ shopper data and fine-tuned per store), and shows everything on an admin dashboa
 **Live demo:** shop at https://mira-stream.vercel.app and API health at https://mira-api-29br.onrender.com/health.
 Both run on free plans, so the first request after a quiet period can take up to a minute (see §11).
 
+**Demo recordings:** videos and screenshots of the store and the admin dashboard, recorded from real runs, are in
+[demo-recordings/](demo-recordings/).
+
 ---
 
 ## Table of contents
@@ -380,6 +383,7 @@ Mira Stream/
 │
 ├── schemas/features.json         the ordered list of the 25 features shared by Go and Python
 ├── infrastructure/               Prometheus config, Grafana data source, dashboard provider and dashboard JSON
+├── demo-recordings/              videos and screenshots of the store and the admin dashboard (see its README)
 └── tests/
     ├── fixtures/feature_parity.json   events + expected features created by Python, checked by Go
     ├── integration/              black-box Go tests against the running stack (incl. failure tests)
